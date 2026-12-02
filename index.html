@@ -3,7 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101713">
+  <meta name="theme-color" content="#061b10">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Hermes">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <meta name="description" content="Hermes is a modern space for conversations, communities and calls.">
   <title>Hermes | Stay connected</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,7 +24,7 @@
   <div id="toast" class="toast" role="status"></div>
 
   <section id="auth-screen" class="auth-screen">
-    <div class="auth-brand"><div class="brand-mark">H</div><span>hermes</span></div>
+    <div class="auth-brand"><img class="brand-mark brand-logo" src="/icons/icon-192.png" alt="Hermes"><span>hermes</span></div>
     <div class="auth-card">
       <div class="eyebrow">YOUR SPACE TO CONNECT</div>
       <h1 id="auth-title">Welcome back.</h1>
@@ -36,7 +43,7 @@
 
   <main id="app-screen" class="app-shell hidden">
     <aside class="sidebar">
-      <div class="side-brand"><div class="brand-mark small">H</div><span>hermes</span></div>
+      <div class="side-brand"><img class="brand-mark brand-logo small" src="/icons/icon-192.png" alt="Hermes"><span>hermes</span></div>
       <div class="side-profile">
         <div class="avatar avatar-self" id="side-avatar">H</div>
         <div class="profile-copy"><strong id="side-name">Your account</strong><small>Available</small></div>
@@ -67,12 +74,12 @@
           </div>
         </div>
         <div id="chat-panel" class="chat-panel">
-          <div class="welcome-chat"><div class="welcome-symbol">H</div><div class="eyebrow">WELCOME TO HERMES</div><h2>Good conversations<br>start here.</h2><p>Choose a conversation or start a new one to send your first message.</p><button id="welcome-new-chat" class="primary-btn">Start a conversation <span>→</span></button></div>
+          <div class="welcome-chat"><img class="welcome-symbol welcome-logo" src="/icons/icon-192.png" alt="Hermes"><div class="eyebrow">WELCOME TO HERMES</div><h2>Good conversations<br>start here.</h2><p>Choose a conversation or start a new one to send your first message.</p><button id="welcome-new-chat" class="primary-btn">Start a conversation <span>→</span></button></div>
         </div>
       </section>
 
       <section id="placeholder-view" class="placeholder-view hidden">
-        <div class="placeholder-card"><div class="welcome-symbol" id="placeholder-symbol">◉</div><div class="eyebrow">COMING INTO FOCUS</div><h2 id="placeholder-title">Updates</h2><p>This space is part of the Hermes roadmap. We're building it step by step.</p></div>
+        <div class="placeholder-card"><img class="welcome-symbol welcome-logo" id="placeholder-symbol" src="/icons/icon-192.png" alt="Hermes"><div class="eyebrow">COMING INTO FOCUS</div><h2 id="placeholder-title">Updates</h2><p>This space is part of the Hermes roadmap. We're building it step by step.</p></div>
       </section>
     </section>
   </main>
