@@ -34,6 +34,12 @@ service cloud.firestore {
         }
       }
     }
+    // Collection-group incoming-call query: users may only read calls addressed to them
+    // (or calls they placed). Nested path rules below still govern writes.
+    match /{path=**}/calls/{callId} {
+      allow read: if signedIn() &&
+        (resource.data.calleeId == request.auth.uid || resource.data.callerId == request.auth.uid);
+    }
     match /statuses/{statusId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;

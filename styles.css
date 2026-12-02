@@ -115,3 +115,8 @@ body{background:var(--bg)}
 /* Hermes brand icon */
 .brand-logo{display:block;object-fit:cover;padding:0;border:1px solid #d6a63b;box-shadow:0 7px 24px #00a45a33}
 .welcome-logo{display:block;object-fit:cover;padding:0;border:1px solid #b98a2d;box-shadow:0 12px 34px #00a45a22}
+
+.message-media{display:block;max-width:min(100%,280px);max-height:320px;border-radius:12px;margin:8px 0;object-fit:contain}.message-bubble audio{display:block;max-width:240px;margin:8px 0}
+
+/* International sign-in and language preferences */
+.auth-preferences{display:flex;justify-content:flex-end;margin:-8px 0 13px}.auth-preferences label{display:flex;align-items:center;gap:8px;color:#aebdc2;font-size:11px}.auth-preferences select,.phone-entry select{background:#172127;color:#eaf3ef;border:1px solid #30413b;border-radius:10px;padding:9px;font:inherit;max-width:150px}.auth-methods{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;background:#111d19;border:1px solid #253a30;border-radius:13px;margin:0 0 16px}.auth-method{border:0;border-radius:9px;background:transparent;color:#9ba9a3;padding:10px;font-weight:700}.auth-method.active{background:#1b4932;color:#e7fff0}.phone-entry{display:flex;gap:8px;margin-top:8px}.phone-entry select{width:43%;max-width:155px;min-width:112px}.phone-entry input{flex:1;min-width:0}.auth-card .full-width{width:100%;justify-content:center;margin-top:10px}.auth-help{display:block;color:#91a19a;font-size:11px;line-height:1.5;margin-top:10px}#recaptcha-container{margin-top:8px}.auth-card input:focus,.auth-card select:focus{border-color:#38c878;outline:2px solid #38c87822}
