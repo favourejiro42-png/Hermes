@@ -1,0 +1,13 @@
+{
+  "name": "hermes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hermes messaging platform",
+  "scripts": {
+    "start": "npx serve public"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2"
+  },
+  "devDependencies": {}
+}

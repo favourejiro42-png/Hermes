@@ -1,0 +1,14 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    match /chat-media/{conversationId}/{uid}/{fileName} {
+      allow read: if signedIn() && firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data.members.hasAny([request.auth.uid]);
+      allow write: if signedIn() && request.auth.uid == uid && request.resource.size < 15 * 1024 * 1024 && request.resource.contentType.matches('(image/.*|video/.*|audio/.*|application/pdf|text/plain)');
+    }
+    match /profile-images/{uid}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid && request.resource.size < 5 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

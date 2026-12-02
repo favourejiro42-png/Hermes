@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101713">
+  <meta name="description" content="Hermes is a modern space for conversations, communities and calls.">
+  <title>Hermes | Stay connected</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script>window.OneSignalDeferred = window.OneSignalDeferred || [];</script>
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+</head>
+<body>
+  <div id="toast" class="toast" role="status"></div>
+
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-brand"><div class="brand-mark">H</div><span>hermes</span></div>
+    <div class="auth-card">
+      <div class="eyebrow">YOUR SPACE TO CONNECT</div>
+      <h1 id="auth-title">Welcome back.</h1>
+      <p id="auth-subtitle">Pick up right where your conversations left off.</p>
+      <form id="auth-form">
+        <label>Email address<input id="auth-email" type="email" placeholder="you@example.com" autocomplete="email" required></label>
+        <label>Password<input id="auth-password" type="password" placeholder="At least 6 characters" autocomplete="current-password" minlength="6" required></label>
+        <label id="name-field" class="hidden">Your name<input id="auth-name" type="text" placeholder="How should people know you?"></label>
+        <button class="primary-btn" id="auth-submit" type="submit">Sign in <span>→</span></button>
+      </form>
+      <div class="auth-switch"><span id="switch-copy">New to Hermes?</span> <button id="switch-mode" type="button">Create account</button></div>
+      <p class="fine-print">By continuing, you agree to use Hermes respectfully and keep your account secure.</p>
+    </div>
+    <div class="auth-footer">A little closer, wherever you are.</div>
+  </section>
+
+  <main id="app-screen" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="side-brand"><div class="brand-mark small">H</div><span>hermes</span></div>
+      <div class="side-profile">
+        <div class="avatar avatar-self" id="side-avatar">H</div>
+        <div class="profile-copy"><strong id="side-name">Your account</strong><small>Available</small></div>
+        <button id="profile-menu" class="icon-btn" aria-label="Account options">•••</button>
+      </div>
+      <div class="side-heading">WORKSPACE</div>
+      <nav class="side-nav">
+        <button class="nav-item active" data-tab="chats"><span>▤</span> Chats <b id="chat-count"></b></button>
+        <button class="nav-item" data-tab="updates"><span>◉</span> Updates</button>
+        <button class="nav-item" data-tab="communities"><span>◎</span> Communities</button>
+        <button class="nav-item" data-tab="calls"><span>⌕</span> Calls</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="secure-note"><span>✦</span><div><strong>Your conversations</strong><small>Start by finding someone you know.</small></div></div><button id="signout-btn" class="signout">↪ &nbsp; Sign out</button></div>
+    </aside>
+
+    <section class="main-panel">
+      <header class="topbar">
+        <div><div class="eyebrow" id="section-eyebrow">YOUR MESSAGES</div><h2 id="section-title">Chats</h2></div>
+        <div class="top-actions"><button id="enable-notifications" class="outline-btn" type="button">♧ <span>Enable notifications</span></button><button id="new-chat-btn" class="outline-btn">＋ <span>New chat</span></button><button id="mobile-profile" class="avatar avatar-self">H</button></div>
+      </header>
+
+      <section id="chats-view" class="content-grid">
+        <div class="conversation-panel">
+          <div class="search-wrap"><span>⌕</span><input id="chat-search" type="search" placeholder="Search conversations"></div>
+          <div class="list-label">RECENT CONVERSATIONS</div>
+          <div id="conversation-list" class="conversation-list">
+            <div class="empty-state compact"><div class="empty-icon">✉</div><strong>Your chats will live here</strong><p>Start a conversation with someone on Hermes.</p></div>
+          </div>
+        </div>
+        <div id="chat-panel" class="chat-panel">
+          <div class="welcome-chat"><div class="welcome-symbol">H</div><div class="eyebrow">WELCOME TO HERMES</div><h2>Good conversations<br>start here.</h2><p>Choose a conversation or start a new one to send your first message.</p><button id="welcome-new-chat" class="primary-btn">Start a conversation <span>→</span></button></div>
+        </div>
+      </section>
+
+      <section id="placeholder-view" class="placeholder-view hidden">
+        <div class="placeholder-card"><div class="welcome-symbol" id="placeholder-symbol">◉</div><div class="eyebrow">COMING INTO FOCUS</div><h2 id="placeholder-title">Updates</h2><p>This space is part of the Hermes roadmap. We're building it step by step.</p></div>
+      </section>
+    </section>
+  </main>
+
+
+  <section id="call-overlay" class="call-overlay hidden" aria-live="polite">
+    <div class="call-card">
+      <div class="call-status" id="call-status">Connecting…</div>
+      <div class="call-avatar" id="call-avatar">H</div>
+      <h2 id="call-name">Hermes contact</h2>
+      <p id="call-kind">Voice call</p>
+      <div id="remote-video-wrap" class="remote-video-wrap hidden">
+        <video id="remote-video" autoplay playsinline></video>
+        <video id="local-video" autoplay muted playsinline></video>
+      </div>
+      <div class="call-controls">
+        <button id="mute-call" class="call-control" type="button">🎙<small>Mute</small></button>
+        <button id="camera-call" class="call-control" type="button">▣<small>Camera</small></button>
+        <button id="speaker-call" class="call-control" type="button">◖<small>Speaker</small></button>
+        <button id="end-call" class="call-control end-call" type="button">✕<small>End</small></button>
+      </div>
+      <button id="accept-call" class="primary-btn hidden" type="button">Accept call <span>→</span></button>
+    </div>
+  </section>
+
+  <dialog id="new-chat-dialog" class="modal">
+    <form method="dialog" class="modal-head"><div><div class="eyebrow">NEW CONVERSATION</div><h2>Find someone</h2></div><button class="icon-btn" aria-label="Close">×</button></form>
+    <div class="modal-body"><p>Enter the email address associated with their Hermes account.</p><label>Email address<input id="contact-email" type="email" placeholder="friend@example.com"></label><button id="find-contact-btn" class="primary-btn">Find account <span>→</span></button><button id="create-group-btn" class="outline-btn full-width" type="button">＋ Create a group chat</button><small id="find-result"></small></div>
+  </dialog>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
