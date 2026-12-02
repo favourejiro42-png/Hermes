@@ -58,7 +58,7 @@
         <div class="top-actions"><button id="enable-notifications" class="outline-btn" type="button">♧ <span>Enable notifications</span></button><button id="new-chat-btn" class="outline-btn">＋ <span>New chat</span></button><button id="mobile-profile" class="avatar avatar-self">H</button></div>
       </header>
 
-      <section id="chats-view" class="content-grid">
+      <section id="chats-view" class="content-grid" id="content-grid">
         <div class="conversation-panel">
           <div class="search-wrap"><span>⌕</span><input id="chat-search" type="search" placeholder="Search conversations"></div>
           <div class="list-label">RECENT CONVERSATIONS</div>
@@ -101,6 +101,23 @@
   <dialog id="new-chat-dialog" class="modal">
     <form method="dialog" class="modal-head"><div><div class="eyebrow">NEW CONVERSATION</div><h2>Find someone</h2></div><button class="icon-btn" aria-label="Close">×</button></form>
     <div class="modal-body"><p>Enter the email address associated with their Hermes account.</p><label>Email address<input id="contact-email" type="email" placeholder="friend@example.com"></label><button id="find-contact-btn" class="primary-btn">Find account <span>→</span></button><button id="create-group-btn" class="outline-btn full-width" type="button">＋ Create a group chat</button><small id="find-result"></small></div>
+  </dialog>
+
+  <dialog id="profile-dialog" class="modal profile-modal">
+    <div class="profile-modal-top"><button id="profile-close-btn" class="icon-btn" type="button" aria-label="Close profile">‹</button><span>Profile</span><span class="profile-top-spacer"></span></div>
+    <div class="profile-modal-body">
+      <div class="profile-large-avatar" id="profile-large-avatar">H</div>
+      <div class="eyebrow">YOUR HERMES IDENTITY</div>
+      <h2>Make it yours.</h2>
+      <p class="profile-email" id="profile-email-display"></p>
+      <label>Display name<input id="profile-name-input" maxlength="40" placeholder="Your name"></label>
+      <label>About<textarea id="profile-about-input" maxlength="140" placeholder="A little about you"></textarea></label>
+      <div class="profile-setting-row"><span><strong>Account</strong><small>Signed in with this email address</small></span><b>✓</b></div>
+      <div class="profile-setting-row"><span><strong>Privacy</strong><small>Manage who can reach you</small></span><b>›</b></div>
+      <div class="profile-setting-row"><span><strong>Notifications</strong><small>Message and call alerts</small></span><b>›</b></div>
+      <button id="profile-save-btn" class="primary-btn" type="button">Save changes <span>→</span></button>
+      <button id="signout-mobile-btn" class="profile-signout" type="button">Sign out of Hermes</button>
+    </div>
   </dialog>
   <script type="module" src="/app.js"></script>
 </body>

@@ -31,7 +31,7 @@ async function requestServerNotification(kind, payload) {
   try {
     if (!auth.currentUser) return;
     const token = await auth.currentUser.getIdToken();
-    const result = await fetch("/api/notify", {
+    const result = await fetch("/api/push-alerts", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ kind, ...payload })
@@ -147,18 +147,26 @@ $("profile-menu").addEventListener("click", editProfile);
 $("mobile-profile").addEventListener("click", editProfile);
 async function editProfile() {
   if (!currentUser) return;
-  const name = prompt("Your display name:", currentProfile.displayName || currentUser.displayName || "");
-  if (name === null || !name.trim()) return;
-  const about = prompt("A short About line:", currentProfile.about || "");
-  if (about === null) return;
-  try {
-    await updateProfile(currentUser, { displayName:name.trim() });
-    await setDoc(doc(db,"users",currentUser.uid), { displayName:name.trim(), about:about.trim(), updatedAt:serverTimestamp() }, {merge:true});
-    currentProfile = {...currentProfile, displayName:name.trim(), about:about.trim()};
-    $("side-name").textContent = name.trim(); $("side-avatar").textContent = initials(name.trim()); $("mobile-profile").textContent = initials(name.trim());
-    toast("Profile updated.");
-  } catch(e) { toast("Profile update failed: " + e.message); }
+  $("profile-name-input").value = currentProfile.displayName || currentUser.displayName || "";
+  $("profile-about-input").value = currentProfile.about || "";
+  $("profile-email-display").textContent = currentUser.email || "";
+  $("profile-dialog").showModal();
 }
+$("profile-save-btn").addEventListener("click", async (event) => {
+  event.preventDefault();
+  const name = $("profile-name-input").value.trim();
+  const about = $("profile-about-input").value.trim();
+  if (!name) return toast("Enter a display name.");
+  try {
+    await updateProfile(currentUser, { displayName:name });
+    await setDoc(doc(db,"users",currentUser.uid), { displayName:name, about, updatedAt:serverTimestamp() }, {merge:true});
+    currentProfile = {...currentProfile, displayName:name, about};
+    $("side-name").textContent = name; $("side-avatar").textContent = initials(name); $("mobile-profile").textContent = initials(name);
+    $("profile-dialog").close(); toast("Profile updated.");
+  } catch(e) { toast("Profile update failed: " + e.message); }
+});
+$("profile-close-btn").addEventListener("click", () => $("profile-dialog").close());
+$("signout-mobile-btn").addEventListener("click", async () => { $("profile-dialog").close(); await signOut(auth); });
 
 function loadConversations() {
   if (stopChats) stopChats();
@@ -194,12 +202,12 @@ $("chat-search").addEventListener("input", renderConversations);
 
 function openChat(chat) {
   activeChat = chat;
-  $("content-grid").classList.add("chat-open");
+  $("chats-view").classList.add("chat-open");
   const other = chat.members.find(id => id !== currentUser.uid);
   const name = chat.isGroup ? (chat.name || "Group chat") : (chat.memberNames?.[other] || "Hermes contact");
   $("chat-panel").innerHTML = `<header class="chat-header"><button id="back-chats" class="icon-btn mobile-back">‹</button><div class="avatar">${initials(name)}</div><div class="profile-copy"><strong id="chat-contact"></strong><small>Hermes member</small></div><div class="call-actions"><button id="voice-call-btn" type="button" title="Voice call" aria-label="Voice call">☎</button><button id="video-call-btn" type="button" title="Video call" aria-label="Video call">▣</button></div></header><div id="messages" class="messages-area"></div><div id="reply-banner" class="reply-banner hidden"></div><form id="message-form" class="message-composer"><label class="attach-btn" title="Attach a file">＋<input id="file-attach" type="file" accept="image/*,video/*,application/pdf,text/plain" hidden></label><input id="message-input" placeholder="Write a message..." autocomplete="off" maxlength="4000"><button type="button" id="voice-message-btn" title="Record voice message">🎙</button><button type="submit" aria-label="Send message">➤</button></form>`;
   $("chat-contact").textContent = name;
-  $("back-chats").addEventListener("click", () => $("content-grid").classList.remove("chat-open"));
+  $("back-chats").addEventListener("click", () => $("chats-view").classList.remove("chat-open"));
   $("voice-call-btn").addEventListener("click", () => startCall(chat, "audio"));
   $("video-call-btn").addEventListener("click", () => startCall(chat, "video"));
   $("message-form").addEventListener("submit", sendMessage);
