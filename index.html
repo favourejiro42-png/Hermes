@@ -29,9 +29,11 @@
       <div class="eyebrow">YOUR SPACE TO CONNECT</div>
       <h1 id="auth-title">Welcome back.</h1>
       <p id="auth-subtitle">Pick up right where your conversations left off.</p>
+      <div class="auth-preferences"><label>Language<select id="language-select" aria-label="Choose language"><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="pt">Português</option><option value="ar">العربية</option><option value="ha">Hausa</option><option value="yo">Yorùbá</option><option value="ig">Igbo</option><option value="hi">हिन्दी</option><option value="zh">中文</option></select></label></div>
+      <div class="auth-methods"><button type="button" class="auth-method active" data-auth-method="email">Email</button><button type="button" class="auth-method" data-auth-method="phone">Phone number</button></div>
       <form id="auth-form">
-        <label>Email address<input id="auth-email" type="email" placeholder="you@example.com" autocomplete="email" required></label>
-        <label>Password<input id="auth-password" type="password" placeholder="At least 6 characters" autocomplete="current-password" minlength="6" required></label>
+        <div id="email-auth-fields"><label>Email address<input id="auth-email" type="email" placeholder="you@example.com" autocomplete="email" required></label><label>Password<input id="auth-password" type="password" placeholder="At least 6 characters" autocomplete="current-password" minlength="6" required></label></div>
+        <div id="phone-auth-fields" class="hidden"><label>Phone number</label><div class="phone-entry"><select id="country-code" aria-label="Country calling code"></select><input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="Phone number"></div><button id="send-otp-btn" class="outline-btn full-width" type="button">Send verification code</button><label id="otp-field" class="hidden">6-digit verification code<input id="auth-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter SMS code"></label><div id="recaptcha-container"></div><small id="phone-auth-help" class="auth-help">We'll text you a one-time code to verify your number.</small></div>
         <label id="name-field" class="hidden">Your name<input id="auth-name" type="text" placeholder="How should people know you?"></label>
         <button class="primary-btn" id="auth-submit" type="submit">Sign in <span>→</span></button>
       </form>
@@ -91,6 +93,7 @@
       <div class="call-avatar" id="call-avatar">H</div>
       <h2 id="call-name">Hermes contact</h2>
       <p id="call-kind">Voice call</p>
+      <audio id="remote-audio" autoplay playsinline></audio>
       <div id="remote-video-wrap" class="remote-video-wrap hidden">
         <video id="remote-video" autoplay playsinline></video>
         <video id="local-video" autoplay muted playsinline></video>
@@ -107,7 +110,7 @@
 
   <dialog id="new-chat-dialog" class="modal">
     <form method="dialog" class="modal-head"><div><div class="eyebrow">NEW CONVERSATION</div><h2>Find someone</h2></div><button class="icon-btn" aria-label="Close">×</button></form>
-    <div class="modal-body"><p>Enter the email address associated with their Hermes account.</p><label>Email address<input id="contact-email" type="email" placeholder="friend@example.com"></label><button id="find-contact-btn" class="primary-btn">Find account <span>→</span></button><button id="create-group-btn" class="outline-btn full-width" type="button">＋ Create a group chat</button><small id="find-result"></small></div>
+    <div class="modal-body"><p>Search by email address or international phone number.</p><label>Email or phone number<input id="contact-email" type="text" placeholder="friend@example.com or +234…"></label><button id="find-contact-btn" class="primary-btn">Find account <span>→</span></button><button id="create-group-btn" class="outline-btn full-width" type="button">＋ Create a group chat</button><small id="find-result"></small></div>
   </dialog>
 
   <dialog id="profile-dialog" class="modal profile-modal">
@@ -119,7 +122,7 @@
       <p class="profile-email" id="profile-email-display"></p>
       <label>Display name<input id="profile-name-input" maxlength="40" placeholder="Your name"></label>
       <label>About<textarea id="profile-about-input" maxlength="140" placeholder="A little about you"></textarea></label>
-      <div class="profile-setting-row"><span><strong>Account</strong><small>Signed in with this email address</small></span><b>✓</b></div>
+      <div class="profile-setting-row"><span><strong>Account</strong><small>Email or phone number linked to your account</small></span><b>✓</b></div>
       <div class="profile-setting-row"><span><strong>Privacy</strong><small>Manage who can reach you</small></span><b>›</b></div>
       <div class="profile-setting-row"><span><strong>Notifications</strong><small>Message and call alerts</small></span><b>›</b></div>
       <button id="profile-save-btn" class="primary-btn" type="button">Save changes <span>→</span></button>
