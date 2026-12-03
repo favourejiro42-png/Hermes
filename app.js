@@ -1,7 +1,7 @@
 import { auth, db, storage } from "/firebase.js";
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPhoneNumber, RecaptchaVerifier,
-  onAuthStateChanged, updateProfile, signOut
+  onAuthStateChanged, updateProfile, signOut, PhoneAuthProvider, linkWithCredential
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   doc, setDoc, getDoc, collection, query, where, onSnapshot,
@@ -13,11 +13,27 @@ const $ = (id) => document.getElementById(id);
 let registerMode = false, activeChat = null, stopChats = null, stopMessages = null;
 let authMethod = "email", phoneConfirmation = null, recaptchaVerifier = null, pendingPhoneNumber = "";
 let currentUser = null, conversations = [], currentProfile = {};
+let profilePhoneVerifier = null, profilePhoneVerificationId = null, profilePendingPhone = "";
 let peer = null, localStream = null, activeCallRef = null, callUnsubscribers = [];
 let callRole = null, callMode = "audio", callSeconds = 0, callClock = null, incomingCallSnapshot = null, incomingCallUnsubscribe = null, callConnected = false;
-const rtcConfig = { iceServers: [
+let rtcConfig = { iceServers: [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
 ] };
+let turnConfigLoaded = false;
+async function loadTurnConfiguration() {
+  if (turnConfigLoaded) return;
+  if (!auth.currentUser) throw new Error("Sign in before starting a call.");
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/turn-config", {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) throw new Error("Could not load secure calling configuration. Check TURN settings.");
+  const data = await response.json();
+  if (Array.isArray(data.iceServers) && data.iceServers.length) {
+    rtcConfig = { iceServers: data.iceServers, iceCandidatePoolSize: 10 };
+  }
+  turnConfigLoaded = true;
+}
 
 function toast(message) {
   $("toast").textContent = message;
@@ -235,9 +251,68 @@ async function editProfile() {
   if (!currentUser) return;
   $("profile-name-input").value = currentProfile.displayName || currentUser.displayName || "";
   $("profile-about-input").value = currentProfile.about || "";
-  $("profile-email-display").textContent = currentUser.email || currentUser.phoneNumber || "";
+  $("profile-email-display").textContent = currentUser.email ? `Email: ${currentUser.email}` : "No email address linked";
+  const linkedPhone = currentUser.phoneNumber || currentProfile.phoneNumber || "";
+  $("profile-phone-status").textContent = linkedPhone ? "✓ Verified" : "Not linked";
+  $("profile-phone-description").textContent = linkedPhone ? `Linked number: ${linkedPhone}` : "Add and verify a phone number so friends can find you on Hermes.";
+  $("profile-phone-input").value = ""; $("profile-phone-otp").value = "";
+  $("profile-phone-verify").classList.add("hidden"); profilePhoneVerificationId = null; profilePendingPhone = "";
   $("profile-dialog").showModal();
 }
+// Link a phone number to an existing email account without creating a second account.
+function fillProfileCountryCodes() {
+  const select = $("profile-country-code"); if (!select || select.options.length) return;
+  countries.forEach(([name, code, dial]) => { const option = document.createElement("option"); option.value = dial; option.textContent = `${name} (${dial})`; if (code === "NG") option.selected = true; select.appendChild(option); });
+}
+fillProfileCountryCodes();
+function profilePhoneE164() {
+  let raw = $("profile-phone-input").value.trim().replace(/[\s().-]/g, "");
+  if (raw.startsWith("+")) return raw;
+  raw = raw.replace(/^0+/, "");
+  return `${$("profile-country-code").value}${raw}`;
+}
+$("profile-send-otp").addEventListener("click", async () => {
+  if (!currentUser) return;
+  if (currentUser.phoneNumber) return toast("A phone number is already linked to this account.");
+  const phone = profilePhoneE164();
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return toast("Enter a valid international phone number.");
+  try {
+    if (profilePhoneVerifier) { try { profilePhoneVerifier.clear(); } catch {} profilePhoneVerifier = null; }
+    profilePhoneVerifier = new RecaptchaVerifier(auth, "profile-phone-recaptcha", { size: "invisible" });
+    const provider = new PhoneAuthProvider(auth);
+    profilePendingPhone = phone;
+    profilePhoneVerificationId = await provider.verifyPhoneNumber(phone, profilePhoneVerifier);
+    $("profile-phone-verify").classList.remove("hidden");
+    $("profile-phone-help").textContent = `Verification code sent to ${phone}.`;
+    toast("SMS verification code sent.");
+  } catch (error) {
+    console.error("Phone linking OTP failed:", error);
+    toast(error.code === "auth/credential-already-in-use" ? "That number is already linked to another account." : `Could not send code: ${error.message}`);
+    if (profilePhoneVerifier) { try { profilePhoneVerifier.clear(); } catch {} profilePhoneVerifier = null; }
+  }
+});
+$("profile-link-phone").addEventListener("click", async () => {
+  const code = $("profile-phone-otp").value.trim();
+  if (!profilePhoneVerificationId) return toast("Request a verification code first.");
+  if (!/^\d{6}$/.test(code)) return toast("Enter the 6-digit SMS code.");
+  try {
+    const credential = PhoneAuthProvider.credential(profilePhoneVerificationId, code);
+    const result = await linkWithCredential(currentUser, credential);
+    currentUser = result.user;
+    await setDoc(doc(db, "users", currentUser.uid), { phoneNumber: currentUser.phoneNumber, updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(doc(db, "publicProfiles", currentUser.uid), { uid: currentUser.uid, displayName: currentProfile.displayName || currentUser.displayName || "Hermes member", phoneNumber: currentUser.phoneNumber, updatedAt: serverTimestamp() }, { merge: true });
+    currentProfile = { ...currentProfile, phoneNumber: currentUser.phoneNumber };
+    $("profile-phone-status").textContent = "✓ Verified";
+    $("profile-phone-description").textContent = `Linked number: ${currentUser.phoneNumber}`;
+    $("profile-phone-input").value = ""; $("profile-phone-verify").classList.add("hidden");
+    profilePhoneVerificationId = null; profilePendingPhone = "";
+    toast("Phone number verified and linked to your account.");
+  } catch (error) {
+    console.error("Phone linking failed:", error);
+    toast(error.code === "auth/credential-already-in-use" ? "This number belongs to another Hermes account." : error.code === "auth/invalid-verification-code" ? "That verification code is incorrect." : `Could not link number: ${error.message}`);
+  }
+});
+
 $("profile-save-btn").addEventListener("click", async (event) => {
   event.preventDefault();
   const name = $("profile-name-input").value.trim();
@@ -291,14 +366,22 @@ function openChat(chat) {
   $("chats-view").classList.add("chat-open");
   const other = chat.members.find(id => id !== currentUser.uid);
   const name = chat.isGroup ? (chat.name || "Group chat") : (chat.memberNames?.[other] || "Hermes contact");
-  $("chat-panel").innerHTML = `<header class="chat-header"><button id="back-chats" class="icon-btn mobile-back">‹</button><div class="avatar">${initials(name)}</div><div class="profile-copy"><strong id="chat-contact"></strong><small>Hermes member</small></div><div class="call-actions"><button id="voice-call-btn" type="button" title="Voice call" aria-label="Voice call">☎</button><button id="video-call-btn" type="button" title="Video call" aria-label="Video call">▣</button></div></header><div id="messages" class="messages-area"></div><div id="reply-banner" class="reply-banner hidden"></div><form id="message-form" class="message-composer"><label class="attach-btn" title="Attach a file">＋<input id="file-attach" type="file" accept="image/*,video/*,audio/*,.pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip" hidden></label><input id="message-input" placeholder="Write a message..." autocomplete="off" maxlength="4000"><button type="button" id="voice-message-btn" title="Record voice message">🎙</button><button type="submit" aria-label="Send message">➤</button></form>`;
+  $("chat-panel").innerHTML = `<header class="chat-header"><button id="back-chats" class="icon-btn mobile-back">‹</button><div class="avatar">${initials(name)}</div><div class="profile-copy"><strong id="chat-contact"></strong><small>Hermes member</small></div><div class="call-actions"><button id="voice-call-btn" type="button" title="Voice call" aria-label="Voice call">☎</button><button id="video-call-btn" type="button" title="Video call" aria-label="Video call">▣</button></div></header><div id="messages" class="messages-area"></div><div id="reply-banner" class="reply-banner hidden"></div><div id="attachment-sheet" class="attachment-sheet hidden"><button type="button" data-pick="photos"><span>▧</span><b>Photos & videos</b><small>Choose from your gallery</small></button><button type="button" data-pick="files"><span>📎</span><b>Documents & files</b><small>PDF, documents and other files</small></button><button type="button" data-pick="camera"><span>◎</span><b>Take a photo</b><small>Open your camera</small></button></div><input id="photo-attach" type="file" accept="image/*,video/*" multiple hidden><input id="file-attach" type="file" accept="*/*" hidden><form id="message-form" class="message-composer"><button type="button" id="attachment-open" class="attach-btn" aria-label="Add attachment" title="Photos and files">＋</button><input id="message-input" placeholder="Write a message..." autocomplete="off" maxlength="4000"><button type="button" id="voice-message-btn" title="Record voice message">🎙</button><button type="submit" aria-label="Send message">➤</button></form>`;
   $("chat-contact").textContent = name;
   $("back-chats").addEventListener("click", () => $("chats-view").classList.remove("chat-open"));
   $("voice-call-btn").addEventListener("click", () => startCall(chat, "audio"));
   $("video-call-btn").addEventListener("click", () => startCall(chat, "video"));
   $("message-form").addEventListener("submit", sendMessage);
   $("file-attach").addEventListener("change", uploadAttachment);
-  $("voice-message-btn").addEventListener("click", recordVoiceMessage);
+  $("photo-attach").addEventListener("change", uploadAttachment);
+  $("attachment-open").addEventListener("click", () => $("attachment-sheet").classList.toggle("hidden"));
+  document.querySelectorAll("#attachment-sheet [data-pick]").forEach(button => button.addEventListener("click", () => {
+    const kind = button.dataset.pick; $("attachment-sheet").classList.add("hidden");
+    if (kind === "photos") $("photo-attach").click();
+    if (kind === "files") $("file-attach").click();
+    if (kind === "camera") { const input = $("photo-attach"); input.setAttribute("capture", "environment"); input.click(); setTimeout(() => input.removeAttribute("capture"), 1000); }
+  }));
+  $("voice-message-btn").addEventListener("click", toggleVoiceRecording);
   $("reply-banner").onclick=()=>{window.hermesReply=null;$("reply-banner").classList.add("hidden")};
   if (stopMessages) stopMessages();
   const q = query(collection(db, "conversations", chat.id, "messages"), orderBy("createdAt", "asc"));
@@ -418,6 +501,7 @@ async function startCall(chat, mode) {
   const name = chat.memberNames?.[other] || "Hermes contact";
   try {
     callMode = mode; callRole = "caller"; callConnected = false;
+    await loadTurnConfiguration();
     localStream = await getMedia(mode);
     $("local-video").srcObject = localStream;
     showCall(name, mode, "Calling…");
@@ -451,6 +535,7 @@ async function startCall(chat, mode) {
 async function acceptIncomingCall(callRef, data) {
   try {
     activeCallRef = callRef; callRole = "callee"; callMode = data.mode || "audio"; callConnected = false; incomingCallSnapshot = null;
+    await loadTurnConfiguration();
     localStream = await getMedia(callMode);
     $("local-video").srcObject = localStream;
     showCall(data.callerName || "Hermes contact", callMode, "Connecting…");
@@ -585,6 +670,11 @@ async function showFeatureTab(tab) {
 async function loadStatuses(){try{const snap=await getDocs(query(collection(db,"statuses"),orderBy("createdAt","desc"),limit(40)));const feed=$("status-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data();if(v.expiresAt?.toDate && v.expiresAt.toDate()<new Date())return;const row=document.createElement("div");row.className="feature-row";row.innerHTML="<strong></strong><p></p>";row.querySelector("strong").textContent=v.name||"Hermes member";row.querySelector("p").textContent=v.text||"";feed.append(row)});if(!feed.children.length)feed.textContent="No recent updates yet."}catch(e){toast("Updates unavailable: "+e.message)}}
 async function loadCommunities(){try{const snap=await getDocs(query(collection(db,"communities"),orderBy("createdAt","desc"),limit(40)));const feed=$("community-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data(),row=document.createElement("div");row.className="feature-row";const title=document.createElement("strong");title.textContent=v.name;const about=document.createElement("p");about.textContent=v.about||"A Hermes community";row.append(title,about);if(!(v.members||[]).includes(currentUser.uid)){const btn=document.createElement("button");btn.textContent="Join";btn.onclick=async()=>{try{await updateDoc(doc(db,"communities",d.id),{members:arrayUnion(currentUser.uid)});toast("Joined community.");loadCommunities()}catch(e){toast(e.message)}};row.append(btn)}else{const joined=document.createElement("small");joined.textContent="Member";row.append(joined)}feed.append(row)});if(!feed.children.length)feed.textContent="No communities yet. Create the first one."}catch(e){toast("Communities unavailable: "+e.message)}}
 async function uploadAttachment(e){const file=e.target.files?.[0];if(!file||!activeChat)return; if(file.size>15*1024*1024){toast("Attachments must be 15 MB or smaller.");e.target.value="";return}try{toast("Uploading attachment…");const path=`chat-media/${activeChat.id}/${currentUser.uid}/${Date.now()}-${file.name.replace(/[^a-z0-9._-]/gi,"_")}`;const target=storageRef(storage,path);await uploadBytes(target,file);const url=await getDownloadURL(target);const messageRef=await addDoc(collection(db,"conversations",activeChat.id,"messages"),{text:"",fileUrl:url,fileName:file.name,fileType:file.type,senderId:currentUser.uid,createdAt:serverTimestamp()});requestServerNotification("message",{conversationId:activeChat.id,messageId:messageRef.id});await setDoc(doc(db,"conversations",activeChat.id),{lastMessage:"📎 "+file.name,updatedAt:serverTimestamp()},{merge:true});toast("Attachment sent.")}catch(err){toast("Upload failed: "+err.message)}finally{e.target.value=""}}
+let activeRecorder = null;
+async function toggleVoiceRecording(){
+  if (activeRecorder && activeRecorder.state === "recording") { activeRecorder.stop(); return; }
+  await recordVoiceMessage();
+}
 async function recordVoiceMessage(){
   if(!activeChat) return;
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder) return toast("Voice messages are not supported in this browser.");
@@ -593,10 +683,11 @@ async function recordVoiceMessage(){
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});
     const mimeType = ["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(t=>MediaRecorder.isTypeSupported?.(t));
     const recorder=new MediaRecorder(stream, mimeType ? {mimeType} : undefined), chunks=[];
+    activeRecorder = recorder;
     const button=$("voice-message-btn"); let limitTimer;
     recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
     recorder.onstop=async()=>{
-      clearTimeout(limitTimer); stream.getTracks().forEach(t=>t.stop()); button.textContent="🎙"; button.onclick=recordVoiceMessage;
+      clearTimeout(limitTimer); stream.getTracks().forEach(t=>t.stop()); button.textContent="🎙"; button.classList.remove("recording"); button.title="Record voice message"; activeRecorder = null;
       if(!chunks.length) return;
       try {
         const blob=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});
@@ -609,9 +700,8 @@ async function recordVoiceMessage(){
         requestServerNotification("message",{conversationId:chatAtStart.id,messageId:messageRef.id}); toast("Voice message sent.");
       } catch(err){toast("Voice upload failed: "+err.message)}
     };
-    recorder.start(); button.textContent="■"; button.title="Stop recording"; toast("Recording… tap ■ to send. Maximum 2 minutes.");
+    recorder.start(); button.textContent="■"; button.classList.add("recording"); button.title="Stop and send voice note"; toast("Recording… tap ■ to send. Maximum 2 minutes.");
     limitTimer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop()},120000);
-    button.onclick=()=>{if(recorder.state==="recording")recorder.stop()};
   } catch(e){toast("Microphone permission was not granted.")}
 }
 

@@ -65,7 +65,7 @@
       <header class="topbar">
         <div class="mobile-brand-lockup"><img src="/icons/icon-192.png" alt="" class="mobile-brand-icon"><div class="mobile-brand-name">hermes<span class="brand-spark">✦</span></div><small id="section-title">Chats</small></div>
         <div class="desktop-section-title"><div class="eyebrow" id="section-eyebrow">YOUR MESSAGES</div><h2>Chats</h2></div>
-        <div class="top-actions"><button id="enable-notifications" class="outline-btn" type="button">♧ <span>Enable notifications</span></button><button id="top-camera-btn" class="top-icon-btn" type="button" aria-label="Add a photo" title="Add a photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.6-2h6.8L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button id="new-chat-btn" class="outline-btn">＋ <span>New chat</span></button><button id="top-menu-btn" class="top-icon-btn" type="button" aria-label="More options" title="More options"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button><button id="mobile-profile" class="avatar avatar-self">H</button></div>
+        <div class="top-actions"><button id="enable-notifications" class="outline-btn" type="button">♧ <span>Enable notifications</span></button><button id="top-camera-btn" class="top-icon-btn" type="button" aria-label="Add a photo" title="Add a photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.6-2h6.8L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button id="new-chat-btn" class="outline-btn">＋ <span>New chat</span></button><button id="top-menu-btn" class="top-icon-btn" type="button" aria-label="More options" title="More options"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button><button id="mobile-profile" class="avatar avatar-self profile-trigger" type="button" aria-label="Open your profile" title="Your profile">H</button></div>
         <input id="top-camera-input" class="hidden" type="file" accept="image/*" capture="environment">
       </header>
 
@@ -122,6 +122,14 @@
       <div class="eyebrow">YOUR HERMES IDENTITY</div>
       <h2>Make it yours.</h2>
       <p class="profile-email" id="profile-email-display"></p>
+      <section class="profile-phone-link" aria-labelledby="profile-phone-title">
+        <div class="profile-phone-heading"><strong id="profile-phone-title">Phone number</strong><span id="profile-phone-status">Not linked</span></div>
+        <p id="profile-phone-description">Add and verify a phone number so friends can find you on Hermes.</p>
+        <div class="profile-phone-entry"><select id="profile-country-code" aria-label="Country calling code"></select><input id="profile-phone-input" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="Phone number"></div>
+        <button id="profile-send-otp" class="outline-btn full-width" type="button">Send verification code</button>
+        <div id="profile-phone-verify" class="hidden"><input id="profile-phone-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit SMS code"><button id="profile-link-phone" class="primary-btn full-width" type="button">Verify and link number</button></div>
+        <div id="profile-phone-recaptcha"></div><small id="profile-phone-help" class="profile-phone-help">SMS charges may apply depending on your carrier.</small>
+      </section>
       <label>Display name<input id="profile-name-input" maxlength="40" placeholder="Your name"></label>
       <label>About<textarea id="profile-about-input" maxlength="140" placeholder="A little about you"></textarea></label>
       <div class="profile-setting-row"><span><strong>Account</strong><small>Email or phone number linked to your account</small></span><b>✓</b></div>
