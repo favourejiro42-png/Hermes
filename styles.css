@@ -120,3 +120,36 @@ body{background:var(--bg)}
 
 /* International sign-in and language preferences */
 .auth-preferences{display:flex;justify-content:flex-end;margin:-8px 0 13px}.auth-preferences label{display:flex;align-items:center;gap:8px;color:#aebdc2;font-size:11px}.auth-preferences select,.phone-entry select{background:#172127;color:#eaf3ef;border:1px solid #30413b;border-radius:10px;padding:9px;font:inherit;max-width:150px}.auth-methods{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;background:#111d19;border:1px solid #253a30;border-radius:13px;margin:0 0 16px}.auth-method{border:0;border-radius:9px;background:transparent;color:#9ba9a3;padding:10px;font-weight:700}.auth-method.active{background:#1b4932;color:#e7fff0}.phone-entry{display:flex;gap:8px;margin-top:8px}.phone-entry select{width:43%;max-width:155px;min-width:112px}.phone-entry input{flex:1;min-width:0}.auth-card .full-width{width:100%;justify-content:center;margin-top:10px}.auth-help{display:block;color:#91a19a;font-size:11px;line-height:1.5;margin-top:10px}#recaptcha-container{margin-top:8px}.auth-card input:focus,.auth-card select:focus{border-color:#38c878;outline:2px solid #38c87822}
+
+/* Hermes mobile header and navigation polish */
+.mobile-brand-lockup{display:none;align-items:center;gap:10px;min-width:0}
+.mobile-brand-icon{width:39px;height:39px;object-fit:cover;border-radius:13px;border:1px solid #b98a2d;box-shadow:0 4px 16px #00a45a30}
+.mobile-brand-name{font:800 25px/1 'Manrope',sans-serif;letter-spacing:-1.1px;text-transform:lowercase;background:linear-gradient(100deg,#f5fff8 5%,#a8edc3 58%,#e0bd6c 100%);-webkit-background-clip:text;background-clip:text;color:transparent;position:relative}
+.brand-spark{font-size:11px;color:#e5bd62;position:absolute;right:-10px;top:-6px}
+.top-icon-btn{width:42px;height:42px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#edf5f0}
+.top-icon-btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.nav-icon{width:31px;height:27px;display:grid;place-items:center;position:relative}
+.nav-icon svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-icon.has-dot:after{content:"";position:absolute;width:8px;height:8px;border-radius:50%;background:#20cf75;right:0;top:0;box-shadow:0 0 0 2px #11191e}
+@media(max-width:600px){
+ .topbar{height:76px;padding:9px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(180deg,#0d1519,#0b1216);border-bottom:1px solid #1d2a30}
+ .mobile-brand-lockup{display:flex;flex:1}
+ .mobile-brand-lockup small{display:none}
+ .desktop-section-title{display:none}
+ .top-actions{gap:5px}
+ #top-camera-btn,#top-menu-btn{display:grid;width:38px;height:40px}
+ #new-chat-btn{width:38px;height:38px;margin-left:1px}
+ #mobile-profile{display:none}
+ .app-shell{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+ .main-panel{min-height:calc(100dvh - 76px)}
+ .content-grid{height:calc(100dvh - 152px)}
+ .conversation-panel{padding-top:13px}
+ .sidebar{height:calc(76px + env(safe-area-inset-bottom));padding:6px 7px env(safe-area-inset-bottom);background:rgba(15,23,28,.97);backdrop-filter:blur(18px);border-top:1px solid #27343a}
+ .side-nav{height:66px;justify-content:space-between}
+ .nav-item{height:61px;gap:3px;padding:5px 1px;border-radius:15px;font-size:10px;letter-spacing:.05px}
+ .nav-item.active{background:linear-gradient(180deg,#173b2c,#132b22);color:#61e49b;box-shadow:inset 0 0 0 1px #23543b}
+ .nav-item.active .nav-icon svg{stroke-width:2.2}
+ .nav-label{white-space:nowrap}
+ .nav-item b{position:absolute;top:3px;right:calc(50% - 24px)}
+ .nav-icon.has-dot:after{box-shadow:0 0 0 2px #11191e}
+}

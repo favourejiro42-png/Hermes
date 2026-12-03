@@ -227,6 +227,9 @@ $("signout-btn").addEventListener("click", async () => {
   await signOut(auth);
 });
 $("profile-menu").addEventListener("click", editProfile);
+$("top-menu-btn").addEventListener("click", editProfile);
+$("top-camera-btn").addEventListener("click", () => { if (!activeChat) { toast("Open a conversation before sharing a photo."); return; } $("top-camera-input").click(); });
+$("top-camera-input").addEventListener("change", uploadAttachment);
 $("mobile-profile").addEventListener("click", editProfile);
 async function editProfile() {
   if (!currentUser) return;
