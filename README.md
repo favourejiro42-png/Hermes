@@ -95,3 +95,5 @@ Signed-in users can open Profile, choose a country calling code, request an SMS 
 - Download arrows are real SVG icons at a consistent size; file attachments appear as tappable file cards.
 
 **You must redeploy `firestore.rules` and `firestore.indexes.json`** (Firebase console or `firebase deploy --only firestore`) for reactions and incoming-call detection. Keep `storage.rules` published too, otherwise voice notes fail with an "unauthorized" message.
+
+**Update:** incoming calls no longer use a collection-group query, so the custom Firestore index (`firestore.indexes.json`) is NOT required any more. The app now listens on `conversations/{id}/calls` for each of your chats, which uses only automatic indexes. You still need the updated `firestore.rules`.

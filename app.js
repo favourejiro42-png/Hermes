@@ -382,6 +382,7 @@ function loadConversations() {
   stopChats = onSnapshot(q, (snapshot) => {
     conversations = snapshot.docs.map(d => ({ id:d.id, ...d.data() }));
     renderConversations();
+    syncIncomingCallWatchers();
   }, (error) => toast("Could not load chats: " + error.message));
 }
 function renderConversations() {
@@ -960,28 +961,42 @@ window.addEventListener("pagehide", () => { // best effort: do not leave a ringi
   if (activeCallRef && callRole === "caller" && !callConnected) { try { updateDoc(activeCallRef, { status: "ended" }); } catch {} }
 });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wakeLock === null && callConnected) keepScreenAwake(); });
+// Incoming calls: one listener per conversation on conversations/{id}/calls.
+// This uses only automatic indexes, so NO custom Firestore index is needed.
+const callWatchers = new Map();
+function stopIncomingCallWatchers() { callWatchers.forEach(unsub => { try { unsub(); } catch {} }); callWatchers.clear(); }
+function handleIncomingCallChange(change) {
+  if (change.type === "removed") { // caller hung up (or someone else answered) before we picked up
+    if (incomingCallSnapshot?.ref.id === change.doc.id && !activeCallRef) { toast("Missed call."); dismissIncoming(); }
+    return;
+  }
+  if (change.type !== "added") return;
+  const data = change.doc.data();
+  const created = data.createdAt?.toMillis?.();
+  if (created && Date.now() - created > 120000) return; // abandoned "ringing" document from an old session
+  if (activeCallRef || callStarting || incomingCallSnapshot) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
+  incomingCallSnapshot = { ref: change.doc.ref, data };
+  callMode = data.mode || "audio";
+  showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming");
+  prepareAudioContext(); startRing("incoming");
+  clearTimeout(incomingDismissTimer);
+  incomingDismissTimer = setTimeout(() => { if (incomingCallSnapshot && !activeCallRef) dismissIncoming(); }, 50000);
+}
+function syncIncomingCallWatchers() {
+  if (!currentUser) return;
+  const ids = new Set(conversations.map(c => c.id));
+  callWatchers.forEach((unsub, id) => { if (!ids.has(id)) { try { unsub(); } catch {} callWatchers.delete(id); } });
+  ids.forEach(id => {
+    if (callWatchers.has(id)) return;
+    const q = query(collection(db, "conversations", id, "calls"), where("calleeId", "==", currentUser.uid), where("status", "==", "ringing"));
+    callWatchers.set(id, onSnapshot(q, snap => snap.docChanges().forEach(handleIncomingCallChange),
+      error => console.error("Incoming call listener:", error)));
+  });
+}
 async function watchIncomingCalls() {
-  const q = query(collectionGroup(db, "calls"), where("calleeId", "==", currentUser.uid), where("status", "==", "ringing"));
-  if (incomingCallUnsubscribe) incomingCallUnsubscribe();
-  incomingCallUnsubscribe = onSnapshot(q, snap => {
-    snap.docChanges().forEach(change => {
-      if (change.type === "removed") { // caller hung up (or someone else answered) before we picked up
-        if (incomingCallSnapshot?.ref.id === change.doc.id && !activeCallRef) { toast("Missed call."); dismissIncoming(); }
-        return;
-      }
-      if (change.type !== "added") return;
-      const data = change.doc.data();
-      const created = data.createdAt?.toMillis?.();
-      if (created && Date.now() - created > 120000) return; // abandoned "ringing" document from an old session
-      if (activeCallRef || callStarting || incomingCallSnapshot) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
-      incomingCallSnapshot = { ref: change.doc.ref, data };
-      callMode = data.mode || "audio";
-      showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming");
-      prepareAudioContext(); startRing("incoming");
-      clearTimeout(incomingDismissTimer);
-      incomingDismissTimer = setTimeout(() => { if (incomingCallSnapshot && !activeCallRef) dismissIncoming(); }, 50000);
-    });
-  }, error => { console.error("Incoming call listener:", error); toast(error.code === "failed-precondition" ? "Incoming calls need the Firestore index — deploy firestore.indexes.json." : "Incoming calls unavailable: " + error.message); });
+  stopIncomingCallWatchers();
+  incomingCallUnsubscribe = stopIncomingCallWatchers; // sign-out calls this
+  syncIncomingCallWatchers();
 }
 function callHistoryRow(v) {
   const row = el("div", "feature-row call-row");
