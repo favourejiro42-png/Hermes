@@ -82,3 +82,16 @@ Signed-in users can open Profile, choose a country calling code, request an SMS 
 2. Keep `FIREBASE_SERVICE_ACCOUNT_JSON` configured because the `/api/turn-config` function verifies the signed-in Firebase user before returning the ICE server configuration.
 3. Redeploy Hermes after saving the variables. Both caller and receiver load the authenticated TURN configuration before creating a WebRTC peer connection.
 4. Test a voice call and a video call between two real accounts, first on Wi-Fi and then across different mobile networks. TURN increases connection reliability but does not guarantee every call; check Metered usage and credentials if relay connections fail.
+
+
+## Calls & voice notes repair (latest)
+**What was wrong and is now fixed**
+- Bottom navigation icons were pushed below the screen: the hidden "WORKSPACE" heading kept a 46px margin inside the fixed bar. It is now removed on phones and icons (26px) and labels (11px) are fully visible, with safe-area spacing. The chat screen hides the bar so the composer gets the full height.
+- Incoming calls: stale `ringing` documents from abandoned calls popped up as fake calls — calls older than 2 minutes are now ignored. If the caller hangs up before you answer, the incoming screen now closes ("Missed call"). A second call while busy is auto-declined.
+- Calls: a failed TURN request was cached forever (STUN-only for the whole session). Failures now retry on the next call, with a 5 s timeout so the API can never block a call. Camera failure falls back to audio-only instead of aborting. "Connected" is now shown when the connection is really up (not when the first track arrives). The answer can no longer be applied twice. Remote audio uses a single shared stream and a tap-to-enable fallback for iOS autoplay rules. Added ringtone/ringback, vibration, screen wake-lock, camera flip, proper mute/camera/sound icons and states, and a full-screen video layout with picture-in-picture.
+- Call history now records Completed / Missed / Declined / No answer / Failed with the contact name and duration.
+- Voice notes: the old recorder bound to a button that was destroyed whenever the chat re-rendered, and every new message re-rendered the whole thread (restarting audio). Messages now update incrementally. New recording bar (timer, discard, send), 1-second minimum, 2-minute limit, correct MIME handling (WebM on Android/desktop, MP4/AAC on iOS), stored duration, and a custom player (play/pause, seek, duration) that also handles WebM files reporting an infinite length.
+- Reactions: Firestore rules only let the *sender* update a message, so reacting to someone else's message always failed, and reactions were never displayed. Rules now let any member add/remove only their own heart, and a heart counter is shown.
+- Download arrows are real SVG icons at a consistent size; file attachments appear as tappable file cards.
+
+**You must redeploy `firestore.rules` and `firestore.indexes.json`** (Firebase console or `firebase deploy --only firestore`) for reactions and incoming-call detection. Keep `storage.rules` published too, otherwise voice notes fail with an "unauthorized" message.
