@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   doc, setDoc, getDoc, collection, query, where, onSnapshot,
-  addDoc, serverTimestamp, orderBy, getDocs, collectionGroup, updateDoc, arrayUnion, arrayRemove, limit
+  addDoc, serverTimestamp, orderBy, getDocs, collectionGroup, updateDoc, arrayUnion, arrayRemove, limit, deleteField
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
@@ -16,23 +16,70 @@ let currentUser = null, conversations = [], currentProfile = {};
 let profilePhoneVerifier = null, profilePhoneVerificationId = null, profilePendingPhone = "";
 let peer = null, localStream = null, activeCallRef = null, callUnsubscribers = [];
 let callRole = null, callMode = "audio", callSeconds = 0, callClock = null, incomingCallSnapshot = null, incomingCallUnsubscribe = null, callConnected = false;
-let rtcConfig = { iceServers: [
-  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
-] };
-let turnConfigLoaded = false;
+const ICONS = {
+  phone: '<path d="M7 3.8 10 7l-2 2.3a14 14 0 0 0 6.7 6.7l2.3-2 3.2 3c.5.5.5 1.3 0 1.8l-1.4 1.4c-.8.8-2 1.1-3.1.8C9.8 19.3 4.7 14.2 3 8.3c-.3-1.1 0-2.3.8-3.1l1.4-1.4c.5-.5 1.3-.5 1.8 0Z"/>',
+  "phone-end": '<path d="M3 14.5c5-4.2 13-4.2 18 0 .6.5.7 1.4.2 2l-1.500 1.800c-.5.6-1.300.7-2 .4l-2.600-1.300c-.5-.3-.8-.8-.8-1.400v-1.200c-1.900-.6-3.900-.6-5.800 0v1.200c0 .6-.3 1.100-.8 1.400l-2.600 1.300c-.7.3-1.500.2-2-.4L2.800 16.500c-.5-.6-.4-1.500.2-2Z"/>',
+  video: '<rect x="3" y="6.500" width="12.500" height="11" rx="2.800"/><path d="m15.500 10.800 5.200-3v8.400l-5.200-3"/>',
+  "video-off": '<path d="M9.500 6.500H12a3.500 3.500 0 0 1 3.500 3.500v1m0 3.500v.8A2.700 2.700 0 0 1 12.800 17.500H6.200A3.200 3.200 0 0 1 3 14.300V9.700c0-.8.300-1.500.8-2.100"/><path d="m15.500 10.800 5.200-3v8.400l-5.200-3M3.500 3.500l17 17"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
+  "mic-off": '<path d="M15 9.500V6a3 3 0 0 0-5.700-1.300M9 9v2a3 3 0 0 0 4.500 2.600M5.500 11.500a6.500 6.500 0 0 0 10.200 5.300M18.500 11.500c0 .9-.2 1.700-.5 2.500M12 18v3M3.500 3.500l17 17"/>',
+  send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  stop: '<rect x="6.500" y="6.500" width="11" height="11" rx="2.500" fill="currentColor" stroke="none"/>',
+  trash: '<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.9 12.500h9.200L17.500 7M10 11v5.500M14 11v5.500"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  speaker: '<path d="M4 9.500h3.500L12 6v12l-4.500-3.500H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  "speaker-off": '<path d="M4 9.500h3.500L12 6v12l-4.500-3.500H4z"/><path d="m16 9.500 5 5M21 9.500l-5 5"/>',
+  play: '<path d="M8 5.500v13l11-6.500z" fill="currentColor" stroke="none"/>',
+  pause: '<rect x="6.500" y="5" width="4" height="14" rx="1.200" fill="currentColor" stroke="none"/><rect x="13.500" y="5" width="4" height="14" rx="1.200" fill="currentColor" stroke="none"/>',
+  download: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 19.500h14"/>',
+  file: '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  image: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><circle cx="9" cy="10" r="1.700"/><path d="m4 17.500 5-4.500 3.500 3 3-2.500 4.500 4"/>',
+  camera: '<path d="M4 7.500h3L8.600 5h6.800L17 7.500h3v11.500H4z"/><circle cx="12" cy="13" r="3.500"/>',
+  flip: '<path d="M20 11a8 8 0 0 0-14-4.500L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4.500L20 15"/><path d="M20 20v-5h-5"/>',
+  reply: '<path d="M10 7 4.500 12 10 17"/><path d="M5 12h8.500a6 6 0 0 1 6 6v1"/>',
+  heart: '<path d="M12 20s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.500a4.300 4.300 0 0 1 7.500 2.300C19.500 15.400 12 20 12 20Z"/>',
+  "call-in": '<path d="M16 3.500v5h5M21 3.500l-6 6"/><path d="M7 3.800 10 7l-2 2.300a14 14 0 0 0 6.700 6.700l2.300-2 3.200 3c.5.5.5 1.300 0 1.800l-1.400 1.400c-.8.800-2 1.100-3.100.8C9.800 19.300 4.700 14.200 3 8.300c-.3-1.100 0-2.300.8-3.100l1.400-1.400c.5-.5 1.300-.5 1.800 0Z"/>',
+  "call-out": '<path d="M16 8.500v-5h5M21 3.500l-6 6"/><path d="M7 3.800 10 7l-2 2.300a14 14 0 0 0 6.700 6.700l2.300-2 3.200 3c.5.5.5 1.300 0 1.800l-1.400 1.400c-.8.800-2 1.100-3.100.8C9.800 19.300 4.700 14.200 3 8.300c-.3-1.100 0-2.300.8-3.100l1.400-1.400c.5-.5 1.300-.5 1.800 0Z"/>'
+};
+function svg(name, cls = "ico") { return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`; }
+function paintIcons(root = document) { root.querySelectorAll("[data-ico]").forEach(node => { node.innerHTML = svg(node.dataset.ico); }); }
+function setIcon(node, name) { if (node) node.innerHTML = svg(name); }
+function el(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; }
+function fmtTime(seconds) { const s = Math.max(0, Math.round(seconds || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+function mediaErrorMessage(error) {
+  const name = error?.name || "";
+  if (name === "NotAllowedError" || name === "SecurityError") return "Microphone or camera access is blocked. Allow it in your browser/site settings and try again.";
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone or camera was found on this device.";
+  if (name === "NotReadableError" || name === "AbortError") return "Your microphone or camera is being used by another app. Close it and try again.";
+  return error?.message || "Could not access the microphone or camera.";
+}
+paintIcons();
+
+// ---- Calling configuration ------------------------------------------------
+const STUN_ONLY = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.relay.metered.ca:80"] }], iceCandidatePoolSize: 4 };
+let rtcConfig = STUN_ONLY, turnConfigAt = 0, relayAvailable = false;
 async function loadTurnConfiguration() {
-  if (turnConfigLoaded) return;
-  if (!auth.currentUser) throw new Error("Sign in before starting a call.");
-  const token = await auth.currentUser.getIdToken();
-  const response = await fetch("/api/turn-config", {
-    headers: { Authorization: `Bearer ${token}` }
-  });
-  if (!response.ok) throw new Error("Could not load secure calling configuration. Check TURN settings.");
-  const data = await response.json();
-  if (Array.isArray(data.iceServers) && data.iceServers.length) {
-    rtcConfig = { iceServers: data.iceServers, iceCandidatePoolSize: 10 };
-  }
-  turnConfigLoaded = true;
+  // Cache a good TURN response for 20 minutes. A failure is NOT cached, so the next call retries.
+  if (turnConfigAt && Date.now() - turnConfigAt < 20 * 60 * 1000) return;
+  rtcConfig = STUN_ONLY; relayAvailable = false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000); // never let a slow API block the call
+  try {
+    if (!auth.currentUser) throw new Error("Sign in before starting a call.");
+    const token = await auth.currentUser.getIdToken();
+    const response = await fetch("/api/turn-config", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error(`TURN service returned ${response.status}`);
+    const data = await response.json();
+    if (Array.isArray(data.iceServers) && data.iceServers.length) {
+      rtcConfig = { iceServers: data.iceServers, iceCandidatePoolSize: 4 };
+      relayAvailable = data.iceServers.some(s => s.username);
+      turnConfigAt = Date.now();
+    }
+  } catch (error) {
+    console.warn("Hermes is using STUN-only calling; configure TURN for better connectivity:", error);
+  } finally { clearTimeout(timer); }
 }
 
 function toast(message) {
@@ -219,7 +266,7 @@ onAuthStateChanged(auth, async (user) => {
   currentUser = user;
   $("auth-screen").classList.toggle("hidden", !!user);
   $("app-screen").classList.toggle("hidden", !user);
-  if (!user) { if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
+  if (!user) { cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
   setupOneSignal(user).catch(error => console.warn("OneSignal will initialize when notifications are enabled:", error));
   const name = user.displayName || user.email?.split("@")[0] || user.phoneNumber || "Hermes member";
   $("side-name").textContent = name;
@@ -361,17 +408,66 @@ function renderConversations() {
 }
 $("chat-search").addEventListener("input", renderConversations);
 
-function openChat(chat) {
-  activeChat = chat;
-  $("chats-view").classList.add("chat-open");
+function chatTitle(chat) {
   const other = chat.members.find(id => id !== currentUser.uid);
-  const name = chat.isGroup ? (chat.name || "Group chat") : (chat.memberNames?.[other] || "Hermes contact");
-  $("chat-panel").innerHTML = `<header class="chat-header"><button id="back-chats" class="icon-btn mobile-back">‹</button><div class="avatar">${initials(name)}</div><div class="profile-copy"><strong id="chat-contact"></strong><small>Hermes member</small></div><div class="call-actions"><button id="voice-call-btn" type="button" title="Voice call" aria-label="Voice call">☎</button><button id="video-call-btn" type="button" title="Video call" aria-label="Video call">▣</button></div></header><div id="messages" class="messages-area"></div><div id="reply-banner" class="reply-banner hidden"></div><div id="attachment-sheet" class="attachment-sheet hidden"><button type="button" data-pick="photos"><span>▧</span><b>Photos & videos</b><small>Choose from your gallery</small></button><button type="button" data-pick="files"><span>📎</span><b>Documents & files</b><small>PDF, documents and other files</small></button><button type="button" data-pick="camera"><span>◎</span><b>Take a photo</b><small>Open your camera</small></button></div><input id="photo-attach" type="file" accept="image/*,video/*" multiple hidden><input id="file-attach" type="file" accept="*/*" hidden><form id="message-form" class="message-composer"><button type="button" id="attachment-open" class="attach-btn" aria-label="Add attachment" title="Photos and files">＋</button><input id="message-input" placeholder="Write a message..." autocomplete="off" maxlength="4000"><button type="button" id="voice-message-btn" title="Record voice message">🎙</button><button type="submit" aria-label="Send message">➤</button></form>`;
+  return chat.isGroup ? (chat.name || "Group chat") : (chat.memberNames?.[other] || "Hermes contact");
+}
+function closeChat() {
+  cancelRecording();
+  stopAllVoice();
+  if (stopMessages) { stopMessages(); stopMessages = null; }
+  activeChat = null;
+  window.hermesReply = null;
+  $("chats-view").classList.remove("chat-open");
+  document.body.classList.remove("chat-open");
+  renderConversations();
+}
+function openChat(chat) {
+  cancelRecording();
+  stopAllVoice();
+  activeChat = chat;
+  window.hermesReply = null;
+  $("chats-view").classList.add("chat-open");
+  document.body.classList.add("chat-open");
+  const name = chatTitle(chat);
+  $("chat-panel").innerHTML = `
+    <header class="chat-header">
+      <button id="back-chats" class="hdr-btn mobile-back" type="button" aria-label="Back to chats">${svg("back")}</button>
+      <div class="avatar">${initials(name)}</div>
+      <div class="profile-copy"><strong id="chat-contact"></strong><small>${chat.isGroup ? "Group chat" : "Hermes member"}</small></div>
+      <div class="call-actions">
+        <button id="voice-call-btn" class="hdr-btn" type="button" title="Voice call" aria-label="Voice call">${svg("phone")}</button>
+        <button id="video-call-btn" class="hdr-btn" type="button" title="Video call" aria-label="Video call">${svg("video")}</button>
+      </div>
+    </header>
+    <div id="messages" class="messages-area"></div>
+    <div id="reply-banner" class="reply-banner hidden"></div>
+    <div id="attachment-sheet" class="attachment-sheet hidden">
+      <button type="button" data-pick="photos"><span>${svg("image")}</span><b>Photos &amp; videos</b><small>Choose from your gallery</small></button>
+      <button type="button" data-pick="files"><span>${svg("file")}</span><b>Documents &amp; files</b><small>PDF, documents and other files</small></button>
+      <button type="button" data-pick="camera"><span>${svg("camera")}</span><b>Take a photo</b><small>Open your camera</small></button>
+    </div>
+    <input id="photo-attach" type="file" accept="image/*,video/*" multiple hidden>
+    <input id="file-attach" type="file" accept="*/*" multiple hidden>
+    <form id="message-form" class="message-composer" autocomplete="off">
+      <div class="composer-main">
+        <button type="button" id="attachment-open" class="attach-btn" aria-label="Add attachment" title="Photos and files">${svg("plus")}</button>
+        <input id="message-input" placeholder="Write a message…" autocomplete="off" maxlength="4000" enterkeyhint="send">
+        <div id="recording-bar" class="recording-bar" aria-live="polite">
+          <button type="button" id="rec-cancel" class="rec-cancel" aria-label="Discard voice note" title="Discard">${svg("trash")}</button>
+          <span class="rec-dot"></span><span id="rec-timer" class="rec-timer">0:00</span><span class="rec-hint">Recording…</span>
+        </div>
+      </div>
+      <button type="button" id="voice-message-btn" class="round-btn mic" aria-label="Record voice note" title="Record voice note">${svg("mic")}</button>
+      <button type="submit" id="send-btn" class="round-btn send hidden" aria-label="Send message">${svg("send")}</button>
+    </form>`;
   $("chat-contact").textContent = name;
-  $("back-chats").addEventListener("click", () => $("chats-view").classList.remove("chat-open"));
+  $("back-chats").addEventListener("click", closeChat);
   $("voice-call-btn").addEventListener("click", () => startCall(chat, "audio"));
   $("video-call-btn").addEventListener("click", () => startCall(chat, "video"));
   $("message-form").addEventListener("submit", sendMessage);
+  $("message-input").addEventListener("input", syncComposerButtons);
+  $("message-input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(e); } });
   $("file-attach").addEventListener("change", uploadAttachment);
   $("photo-attach").addEventListener("change", uploadAttachment);
   $("attachment-open").addEventListener("click", () => $("attachment-sheet").classList.toggle("hidden"));
@@ -379,96 +475,315 @@ function openChat(chat) {
     const kind = button.dataset.pick; $("attachment-sheet").classList.add("hidden");
     if (kind === "photos") $("photo-attach").click();
     if (kind === "files") $("file-attach").click();
-    if (kind === "camera") { const input = $("photo-attach"); input.setAttribute("capture", "environment"); input.click(); setTimeout(() => input.removeAttribute("capture"), 1000); }
+    if (kind === "camera") { const input = $("photo-attach"); input.setAttribute("capture", "environment"); input.click(); setTimeout(() => input.removeAttribute("capture"), 1500); }
   }));
-  $("voice-message-btn").addEventListener("click", toggleVoiceRecording);
-  $("reply-banner").onclick=()=>{window.hermesReply=null;$("reply-banner").classList.add("hidden")};
+  $("voice-message-btn").addEventListener("click", () => { if (rec) stopRecording(); else startRecording(); });
+  $("rec-cancel").addEventListener("click", () => { cancelRecording(); toast("Voice note discarded."); });
+  $("reply-banner").onclick = () => { window.hermesReply = null; $("reply-banner").classList.add("hidden"); };
+  renderConversations();
   if (stopMessages) stopMessages();
+  const area = $("messages");
+  let firstSnapshot = true;
   const q = query(collection(db, "conversations", chat.id, "messages"), orderBy("createdAt", "asc"));
   stopMessages = onSnapshot(q, snap => {
-    const area = $("messages");
-    area.innerHTML = "";
-    snap.forEach(d => {
-      const m = d.data(), mine = m.senderId === currentUser.uid;
-      const bubble = document.createElement("div"); bubble.className = "message " + (mine ? "mine" : "theirs");
-      if (m.replyText) { const reply=document.createElement("small"); reply.className="reply-quote"; reply.textContent="↪ "+m.replyText; bubble.append(reply); }
-      const body = document.createElement("div"); body.className = "message-bubble"; body.textContent = m.text || "";
-      if (m.fileUrl) {
-        const type = m.fileType || "";
-        if (type.startsWith("image/")) { const img=document.createElement("img"); img.src=m.fileUrl; img.alt=m.fileName||"Shared image"; img.loading="lazy"; img.className="message-media"; body.append(img); }
-        else if (type.startsWith("video/")) { const video=document.createElement("video"); video.src=m.fileUrl; video.controls=true; video.playsInline=true; video.className="message-media"; body.append(video); }
-        else if (type.startsWith("audio/")) { const audio=document.createElement("audio"); audio.src=m.fileUrl; audio.controls=true; body.append(audio); }
-        const a=document.createElement("a"); a.href=m.fileUrl; a.target="_blank"; a.rel="noopener"; a.textContent="↓ "+(m.fileName || "Open attachment"); a.className="file-link"; body.append(document.createElement("br"),a);
-      }
-      if (m.voiceUrl) { const audio=document.createElement("audio"); audio.controls=true; audio.src=m.voiceUrl; body.append(document.createElement("br"),audio); }
-      const time = document.createElement("small"); time.textContent = m.createdAt?.toDate ? m.createdAt.toDate().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "Sending";
-      const actions=document.createElement("div"); actions.className="message-actions";
-      const replyBtn=document.createElement("button"); replyBtn.textContent="Reply"; replyBtn.onclick=()=>{ window.hermesReply={id:d.id,text:(m.text||m.fileName||"Attachment").slice(0,90)}; $("reply-banner").textContent="Replying to: "+window.hermesReply.text+"  ×"; $("reply-banner").classList.remove("hidden"); };
-      const reactBtn=document.createElement("button"); reactBtn.textContent="♡"; reactBtn.title="React"; reactBtn.onclick=async()=>{try{await updateDoc(doc(db,"conversations",activeChat.id,"messages",d.id),{reactions:{...(m.reactions||{}),[currentUser.uid]:"❤️"}})}catch(e){toast(e.message)}};
-      actions.append(replyBtn,reactBtn); bubble.append(body,time,actions); area.appendChild(bubble);
+    if (activeChat?.id !== chat.id) return;
+    const nearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 160;
+    let ownNew = false;
+    // Incremental updates: re-rendering every message on each snapshot used to restart audio playback
+    // and flicker media. Only the changed messages are touched now.
+    snap.docChanges().forEach(change => {
+      const id = change.doc.id;
+      const existing = area.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      if (change.type === "removed") { existing?.remove(); return; }
+      const m = change.doc.data({ serverTimestamps: "estimate" });
+      if (change.type === "added") {
+        if (existing) return;
+        const node = buildMessage(id, m);
+        area.insertBefore(node, area.children[change.newIndex] || null);
+        if (m.senderId === currentUser.uid) ownNew = true;
+      } else if (existing) { updateMessageNode(existing, m); }
     });
-    area.scrollTop = area.scrollHeight;
+    if (firstSnapshot || nearBottom || ownNew) area.scrollTop = area.scrollHeight;
+    firstSnapshot = false;
   }, error => toast("Messages unavailable: " + error.message));
+}
+function syncComposerButtons() {
+  const input = $("message-input"); if (!input) return;
+  const hasText = input.value.trim().length > 0;
+  $("send-btn")?.classList.toggle("hidden", !hasText);
+  $("voice-message-btn")?.classList.toggle("hidden", hasText && !rec);
+}
+function messageTime(m) {
+  return m.createdAt?.toDate ? m.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+}
+function buildFileBlock(m) {
+  const frag = document.createDocumentFragment();
+  const type = m.fileType || "";
+  if (type.startsWith("image/")) {
+    const link = el("a", "media-link"); link.href = m.fileUrl; link.target = "_blank"; link.rel = "noopener";
+    const img = el("img", "message-media"); img.src = m.fileUrl; img.alt = m.fileName || "Shared image"; img.loading = "lazy"; link.append(img); frag.append(link);
+  } else if (type.startsWith("video/")) {
+    const video = el("video", "message-media"); video.src = m.fileUrl; video.controls = true; video.playsInline = true; video.preload = "metadata"; frag.append(video);
+  } else if (type.startsWith("audio/")) {
+    frag.append(buildVoicePlayer({ voiceUrl: m.fileUrl, voiceDuration: m.voiceDuration }));
+  }
+  if (!type.startsWith("image/") && !type.startsWith("audio/")) {
+    const chip = el("a", "file-chip"); chip.href = m.fileUrl; chip.target = "_blank"; chip.rel = "noopener"; chip.download = m.fileName || "";
+    chip.innerHTML = `<span class="file-chip-ico">${svg(type.startsWith("video/") ? "video" : "file")}</span><span class="file-chip-name"></span><span class="file-chip-dl">${svg("download")}</span>`;
+    chip.querySelector(".file-chip-name").textContent = m.fileName || "Open attachment";
+    frag.append(chip);
+  } else {
+    const chip = el("a", "file-link"); chip.href = m.fileUrl; chip.target = "_blank"; chip.rel = "noopener"; chip.innerHTML = `<span class="dl-ico">${svg("download")}</span>`;
+    chip.append(document.createTextNode(m.fileName || "Download"));
+    frag.append(chip);
+  }
+  return frag;
+}
+function reactionCount(m) { return Object.keys(m.reactions || {}).length; }
+function buildMessage(id, m) {
+  const mine = m.senderId === currentUser.uid;
+  const wrap = el("div", "message " + (mine ? "mine" : "theirs")); wrap.dataset.id = id;
+  if (m.replyText) wrap.append(el("small", "reply-quote", "↪ " + m.replyText));
+  const body = el("div", "message-bubble");
+  if (m.text) body.append(el("div", "message-text", m.text));
+  if (m.voiceUrl) body.append(buildVoicePlayer(m));
+  if (m.fileUrl) body.append(buildFileBlock(m));
+  if (!m.text && !m.voiceUrl && !m.fileUrl) body.textContent = "";
+  const meta = el("div", "message-meta");
+  const time = el("small", "message-time", messageTime(m));
+  const reactions = el("button", "reaction-chip"); reactions.type = "button";
+  const actions = el("div", "message-actions");
+  const replyBtn = el("button", "msg-act"); replyBtn.type = "button"; replyBtn.title = "Reply"; replyBtn.setAttribute("aria-label", "Reply"); replyBtn.innerHTML = svg("reply");
+  replyBtn.onclick = () => {
+    window.hermesReply = { id, text: (m.text || m.fileName || (m.voiceUrl ? "Voice note" : "Attachment")).slice(0, 90) };
+    $("reply-banner").textContent = "Replying to: " + window.hermesReply.text + "  ×"; $("reply-banner").classList.remove("hidden"); $("message-input")?.focus();
+  };
+  const reactBtn = el("button", "msg-act react"); reactBtn.type = "button"; reactBtn.title = "React"; reactBtn.setAttribute("aria-label", "React with a heart"); reactBtn.innerHTML = svg("heart");
+  const toggleReaction = async () => {
+    try {
+      const mineReacted = !!(wrap._reactions || {})[currentUser.uid];
+      await updateDoc(doc(db, "conversations", activeChat.id, "messages", id), { [`reactions.${currentUser.uid}`]: mineReacted ? deleteField() : "❤️" });
+    } catch (e) { toast("Reaction failed: " + (e.code === "permission-denied" ? "publish the updated firestore.rules." : e.message)); }
+  };
+  reactBtn.onclick = toggleReaction; reactions.onclick = toggleReaction;
+  actions.append(replyBtn, reactBtn);
+  meta.append(time, actions);
+  wrap.append(body, reactions, meta);
+  wrap._time = time; wrap._chip = reactions; wrap._react = reactBtn;
+  updateMessageNode(wrap, m);
+  return wrap;
+}
+function updateMessageNode(node, m) {
+  node._reactions = m.reactions || {};
+  if (node._time) node._time.textContent = messageTime(m);
+  const count = reactionCount(m);
+  if (node._chip) { node._chip.textContent = count ? `❤️ ${count > 1 ? count : ""}`.trim() : ""; node._chip.classList.toggle("hidden", !count); }
+  node._react?.classList.toggle("on", !!node._reactions[currentUser?.uid]);
 }
 async function sendMessage(event) {
   event.preventDefault();
+  if (rec) { stopRecording(); return; }
   const input = $("message-input"), text = input.value.trim();
   if (!text || !activeChat) return;
-  input.value = "";
+  const chat = activeChat;
+  input.value = ""; syncComposerButtons();
+  const reply = window.hermesReply;
   try {
-    const messageRef = await addDoc(collection(db, "conversations", activeChat.id, "messages"), {
-      text, senderId:currentUser.uid, createdAt:serverTimestamp(), ...(window.hermesReply ? {replyTo:window.hermesReply.id, replyText:window.hermesReply.text} : {})
+    const messageRef = await addDoc(collection(db, "conversations", chat.id, "messages"), {
+      text, senderId: currentUser.uid, createdAt: serverTimestamp(), ...(reply ? { replyTo: reply.id, replyText: reply.text } : {})
     });
-    window.hermesReply=null; $("reply-banner")?.classList.add("hidden");
-    const ref = doc(db, "conversations", activeChat.id);
-    await setDoc(ref, { lastMessage:text, updatedAt:serverTimestamp() }, { merge:true });
-    requestServerNotification("message", { conversationId: activeChat.id, messageId: messageRef.id });
-  } catch (error) { toast("Message not sent: " + error.message); input.value = text; }
+    window.hermesReply = null; $("reply-banner")?.classList.add("hidden");
+    await setDoc(doc(db, "conversations", chat.id), { lastMessage: text, updatedAt: serverTimestamp() }, { merge: true });
+    requestServerNotification("message", { conversationId: chat.id, messageId: messageRef.id });
+  } catch (error) { toast("Message not sent: " + error.message); if (activeChat?.id === chat.id && input) { input.value = text; syncComposerButtons(); } }
 }
 
+// ---- Voice-note player ----------------------------------------------------
+let currentVoice = null;
+function stopAllVoice() { if (currentVoice) { try { currentVoice.pause(); } catch {} currentVoice = null; } }
+function buildVoicePlayer(m) {
+  const wrap = el("div", "voice-player");
+  const btn = el("button", "voice-play"); btn.type = "button"; btn.setAttribute("aria-label", "Play voice note"); btn.innerHTML = svg("play");
+  const seek = el("input", "voice-seek"); seek.type = "range"; seek.min = "0"; seek.max = "1000"; seek.value = "0"; seek.setAttribute("aria-label", "Seek");
+  const time = el("span", "voice-time", fmtTime(m.voiceDuration || 0));
+  const audio = new Audio(); audio.preload = "metadata"; audio.src = m.voiceUrl; audio.setAttribute("playsinline", "");
+  let known = Number(m.voiceDuration) || 0, seeking = false;
+  const total = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : known);
+  const paint = () => {
+    const t = total();
+    if (!seeking) seek.value = t ? String(Math.min(1000, Math.round((audio.currentTime / t) * 1000))) : "0";
+    seek.style.setProperty("--p", (Number(seek.value) / 10) + "%");
+    time.textContent = (audio.paused && audio.currentTime === 0) ? fmtTime(t) : fmtTime(audio.currentTime);
+  };
+  audio.addEventListener("loadedmetadata", () => {
+    // MediaRecorder WebM files often report Infinity; seeking far forward makes the browser compute the length.
+    if (audio.duration === Infinity) {
+      audio.currentTime = 1e101;
+      audio.addEventListener("timeupdate", function fix() { audio.removeEventListener("timeupdate", fix); known = Number.isFinite(audio.duration) ? audio.duration : known; audio.currentTime = 0; paint(); });
+    } else { paint(); }
+  });
+  audio.addEventListener("timeupdate", paint);
+  audio.addEventListener("play", () => { btn.innerHTML = svg("pause"); btn.setAttribute("aria-label", "Pause voice note"); wrap.classList.add("playing"); });
+  const reset = () => { btn.innerHTML = svg("play"); btn.setAttribute("aria-label", "Play voice note"); wrap.classList.remove("playing"); };
+  audio.addEventListener("pause", () => { reset(); paint(); });
+  audio.addEventListener("ended", () => { reset(); audio.currentTime = 0; paint(); });
+  audio.addEventListener("error", () => {
+    wrap.classList.add("broken"); time.textContent = "Can't play";
+    if (!wrap.querySelector(".voice-dl")) { const dl = el("a", "voice-dl"); dl.href = m.voiceUrl; dl.target = "_blank"; dl.rel = "noopener"; dl.setAttribute("aria-label", "Download voice note"); dl.innerHTML = svg("download"); wrap.append(dl); }
+  });
+  btn.addEventListener("click", async () => {
+    if (wrap.classList.contains("broken")) return;
+    if (!audio.paused) { audio.pause(); return; }
+    if (currentVoice && currentVoice !== audio) currentVoice.pause();
+    currentVoice = audio;
+    try { await audio.play(); } catch (error) { if (error.name !== "AbortError") toast("This voice note can't be played on this device."); }
+  });
+  seek.addEventListener("input", () => { seeking = true; const t = total(); if (t) audio.currentTime = (Number(seek.value) / 1000) * t; paint(); });
+  seek.addEventListener("change", () => { seeking = false; });
+  wrap.append(btn, seek, time); paint();
+  return wrap;
+}
+
+// ===================== Voice & video calling =====================
+let callOutcomeHint = null, ringTimer = null, ringTone = null, audioCtx = null, wakeLock = null;
+let remoteStream = null, answerApplied = false, callEnding = false, callStarting = false, callReconnecting = false;
+let cameraFacing = "user", callPeerName = "", incomingDismissTimer = null, localHasVideo = false;
 
 function stopCallListeners() {
   callUnsubscribers.forEach(unsub => { try { unsub(); } catch {} });
   callUnsubscribers = [];
 }
-function showCall(name, mode, status) {
-  $("call-overlay").classList.remove("hidden");
+function setCallStatus(text) { $("call-status").textContent = text; }
+function prepareAudioContext() {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch {}
+}
+function beep(freqs, ms, volume = 0.12) {
+  if (!audioCtx) return;
+  try {
+    const now = audioCtx.currentTime, gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.04);
+    gain.gain.setValueAtTime(volume, now + ms / 1000 - 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + ms / 1000);
+    gain.connect(audioCtx.destination);
+    freqs.forEach(f => { const osc = audioCtx.createOscillator(); osc.type = "sine"; osc.frequency.value = f; osc.connect(gain); osc.start(now); osc.stop(now + ms / 1000 + 0.02); });
+  } catch {}
+}
+function startRing(kind) {
+  stopRing();
+  const tick = () => {
+    if (kind === "incoming") { beep([440, 480], 900, 0.14); navigator.vibrate?.([350, 150, 350]); }
+    else beep([425], 1000, 0.08);
+  };
+  tick(); ringTone = setInterval(tick, kind === "incoming" ? 2600 : 3200);
+}
+function stopRing() { if (ringTone) { clearInterval(ringTone); ringTone = null; } navigator.vibrate?.(0); }
+async function keepScreenAwake() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
+function releaseScreen() { try { wakeLock?.release(); } catch {} wakeLock = null; }
+
+function setCallState(state) {
+  const overlay = $("call-overlay");
+  overlay.dataset.state = state; // incoming | outgoing | active
+  const endLabel = overlay.querySelector(".end-label"); if (endLabel) endLabel.textContent = state === "incoming" ? "Decline" : "End";
+  overlay.classList.toggle("ringing", state === "incoming" || state === "outgoing");
+}
+function showCall(name, mode, status, state) {
+  const overlay = $("call-overlay");
+  callPeerName = name;
+  overlay.classList.remove("hidden", "has-remote-video", "local-on", "connected");
+  overlay.classList.toggle("mode-video", mode === "video");
+  overlay.classList.toggle("mode-audio", mode !== "video");
   $("call-name").textContent = name;
   $("call-avatar").textContent = initials(name);
-  $("call-kind").textContent = mode === "video" ? "Video call" : "Voice call";
-  $("call-status").textContent = status;
-  $("remote-video-wrap").classList.toggle("hidden", mode !== "video");
-  $("camera-call").classList.toggle("hidden", mode !== "video");
-  $("accept-call").classList.add("hidden");
+  $("call-kind").textContent = mode === "video" ? "Hermes video call" : "Hermes voice call";
+  setCallStatus(status); setCallState(state);
+  setIcon($("mute-call").querySelector(".ico-slot"), "mic");
+  setIcon($("speaker-call").querySelector(".ico-slot"), "speaker");
+  setIcon($("camera-call").querySelector(".ico-slot"), "video");
+  $("mute-call").classList.remove("active"); $("speaker-call").classList.remove("active"); $("camera-call").classList.remove("active");
+  $("mute-call").parentElement.querySelector("small").textContent = "Mute";
+  $("speaker-call").parentElement.querySelector("small").textContent = "Sound";
+  $("camera-call").parentElement.querySelector("small").textContent = "Camera";
+}
+function refreshLocalVideoUi() {
+  const overlay = $("call-overlay");
+  localHasVideo = !!localStream?.getVideoTracks().length;
+  overlay.classList.toggle("local-on", localHasVideo && callMode === "video");
+  $("camera-call").parentElement.classList.toggle("hidden", !localHasVideo);
+  $("flip-call").parentElement.classList.toggle("hidden", !localHasVideo);
+  $("local-video").classList.toggle("facing-user", cameraFacing === "user");
 }
 async function getMedia(mode) {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Calling requires HTTPS and a browser with microphone/camera support.");
-  return navigator.mediaDevices.getUserMedia({ audio:true, video: mode === "video" });
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw new Error("Calling needs a secure (HTTPS) connection and a browser with microphone support.");
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  if (mode !== "video") {
+    try { return { stream: await navigator.mediaDevices.getUserMedia({ audio }), mode: "audio" }; }
+    catch (error) { throw new Error(mediaErrorMessage(error)); }
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio, video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } } });
+    return { stream, mode: "video" };
+  } catch (videoError) {
+    try { // camera missing or blocked: keep the call alive as audio-only instead of failing
+      const stream = await navigator.mediaDevices.getUserMedia({ audio });
+      toast("Camera unavailable — continuing with audio only.");
+      return { stream, mode: "audio" };
+    } catch (audioError) { throw new Error(mediaErrorMessage(audioError)); }
+  }
+}
+async function addRemoteIceCandidate(pc, candidate) {
+  if (!candidate || !pc) return;
+  if (!pc.remoteDescription) { pc._hermesPendingCandidates.push(candidate); return; }
+  try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); }
+  catch (error) { console.warn("Could not add remote ICE candidate:", error); }
+}
+async function flushRemoteIceCandidates(pc) {
+  const pending = pc?._hermesPendingCandidates || [];
+  pc._hermesPendingCandidates = [];
+  for (const candidate of pending) await addRemoteIceCandidate(pc, candidate);
+}
+function playRemoteMedia() {
+  const audio = $("remote-audio"), video = $("remote-video");
+  const p = audio.play(); if (p?.catch) p.catch(() => setCallStatus("Tap the screen to turn on call sound"));
+  video.play?.().catch(() => {});
+}
+function attachRemoteStream() {
+  const audio = $("remote-audio"), video = $("remote-video");
+  if (audio.srcObject !== remoteStream) audio.srcObject = remoteStream;
+  if (video.srcObject !== remoteStream) { video.srcObject = remoteStream; video.muted = true; }
+  if (remoteStream.getVideoTracks().length) $("call-overlay").classList.add("has-remote-video");
+  playRemoteMedia();
 }
 function createPeerConnection(callRef, role) {
   const pc = new RTCPeerConnection(rtcConfig);
-  peer = pc;
+  pc._hermesPendingCandidates = [];
+  peer = pc; remoteStream = new MediaStream(); answerApplied = false; callReconnecting = false;
   pc.onicecandidate = async event => {
     if (!event.candidate || !callRef) return;
-    const path = role === "caller" ? "callerCandidates" : "calleeCandidates";
-    await addDoc(collection(callRef, path), event.candidate.toJSON());
+    try { await addDoc(collection(callRef, role === "caller" ? "callerCandidates" : "calleeCandidates"), event.candidate.toJSON()); }
+    catch (error) { console.warn("Could not publish ICE candidate:", error); }
   };
+  // One shared MediaStream built from the arriving tracks: works even when the browser gives no event.streams[0].
   pc.ontrack = event => {
-    const stream = event.streams[0];
-    const audio = $("remote-audio"), video = $("remote-video");
-    audio.srcObject = stream;
-    video.srcObject = stream; video.muted = true;
-    audio.play().catch(() => toast("Tap the screen once to enable call audio."));
-    if (callMode === "video") video.play().catch(() => {});
-    markCallConnected();
+    if (peer !== pc) return;
+    if (!remoteStream.getTracks().includes(event.track)) remoteStream.addTrack(event.track);
+    event.track.onunmute = () => attachRemoteStream();
+    attachRemoteStream();
   };
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "connected") markCallConnected();
-    if (pc.connectionState === "disconnected") {
-      $("call-status").textContent = "Connection interrupted… reconnecting";
-      setTimeout(() => { if (peer === pc && pc.connectionState === "disconnected") $("call-status").textContent = "Still trying to reconnect…"; }, 5000);
+    if (peer !== pc) return;
+    const state = pc.connectionState;
+    if (state === "connected") { callReconnecting = false; markCallConnected(); }
+    else if (state === "disconnected") {
+      callReconnecting = true; setCallStatus("Connection interrupted… reconnecting");
+    } else if (state === "failed") {
+      setCallStatus(relayAvailable ? "Call connection failed" : "Call failed — a TURN relay is needed on this network");
+      setTimeout(() => { if (peer === pc && pc.connectionState === "failed") { toast("The call could not stay connected."); finishCall(true, "failed"); } }, 4000);
     }
-    if (pc.connectionState === "failed") { $("call-status").textContent = "Call connection failed. A TURN relay may be required."; }
+  };
+  pc.oniceconnectionstatechange = () => { // older Safari has no connectionState
+    if (peer !== pc) return;
+    if (["connected", "completed"].includes(pc.iceConnectionState)) { callReconnecting = false; markCallConnected(); }
   };
   if (localStream) localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
   return pc;
@@ -476,35 +791,41 @@ function createPeerConnection(callRef, role) {
 function markCallConnected() {
   if (callConnected) return;
   callConnected = true;
-  clearInterval(callClock); clearTimeout(callClock); callSeconds = 0;
-  callClock = setInterval(() => {
-    callSeconds++;
-    const m = String(Math.floor(callSeconds/60)).padStart(2,"0");
-    const sec = String(callSeconds%60).padStart(2,"0");
-    if (!$("call-overlay").classList.contains("hidden")) $("call-status").textContent = `Connected · ${m}:${sec}`;
-  }, 1000);
-  $("call-status").textContent = "Connected · 00:00";
+  clearTimeout(ringTimer); stopRing();
+  setCallState("active"); $("call-overlay").classList.add("connected");
+  clearInterval(callClock); callSeconds = 0;
+  const paint = () => { if (!callReconnecting) setCallStatus(`${fmtTime(callSeconds)}`); };
+  callClock = setInterval(() => { callSeconds++; paint(); }, 1000);
+  setCallStatus("00:00"); keepScreenAwake();
 }
 function listenForCandidates(callRef, subcollection, pc) {
   const unsub = onSnapshot(collection(callRef, subcollection), snap => {
-    snap.docChanges().forEach(async change => {
-      if (change.type !== "added") return;
-      try { await pc.addIceCandidate(new RTCIceCandidate(change.doc.data())); } catch (e) { console.warn("ICE candidate", e); }
-    });
-  });
+    snap.docChanges().forEach(change => { if (change.type === "added") addRemoteIceCandidate(pc, change.doc.data()); });
+  }, error => { console.warn("ICE candidate listener failed:", error); toast("Call network setup failed: " + error.message); });
   callUnsubscribers.push(unsub);
 }
+function resetCallState() {
+  clearInterval(callClock); clearTimeout(ringTimer); clearTimeout(incomingDismissTimer);
+  callClock = null; ringTimer = null; callSeconds = 0; callConnected = false; callEnding = false; answerApplied = false;
+  callReconnecting = false; cameraFacing = "user"; callOutcomeHint = null;
+}
 async function startCall(chat, mode) {
-  if (activeCallRef) return toast("A call is already active.");
+  if (activeCallRef || callStarting || incomingCallSnapshot) return toast("A call is already in progress.");
   if (chat.isGroup || chat.members.length !== 2) return toast("Voice and video calls are currently one-to-one only.");
+  if (rec) return toast("Finish your voice note before calling.");
   const other = chat.members.find(id => id !== currentUser.uid);
   const name = chat.memberNames?.[other] || "Hermes contact";
+  callStarting = true; prepareAudioContext(); // must happen inside the tap
   try {
-    callMode = mode; callRole = "caller"; callConnected = false;
-    await loadTurnConfiguration();
-    localStream = await getMedia(mode);
-    $("local-video").srcObject = localStream;
-    showCall(name, mode, "Calling…");
+    resetCallState(); callMode = mode; callRole = "caller";
+    showCall(name, mode, "Starting…", "outgoing");
+    const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(mode)]);
+    localStream = media.stream; callMode = media.mode;
+    $("call-overlay").classList.toggle("mode-video", callMode === "video");
+    $("call-overlay").classList.toggle("mode-audio", callMode !== "video");
+    $("call-kind").textContent = callMode === "video" ? "Hermes video call" : "Hermes voice call";
+    $("local-video").srcObject = localStream; $("local-video").play?.().catch(() => {});
+    refreshLocalVideoUi();
     const callRef = doc(collection(db, "conversations", chat.id, "calls"));
     activeCallRef = callRef;
     const pc = createPeerConnection(callRef, "caller");
@@ -512,98 +833,168 @@ async function startCall(chat, mode) {
     await pc.setLocalDescription(offer);
     await setDoc(callRef, {
       conversationId: chat.id, callerId: currentUser.uid, calleeId: other,
-      callerName: currentUser.displayName || currentUser.email,
-      mode, offer: { type: offer.type, sdp: offer.sdp }, status: "ringing",
-      createdAt: serverTimestamp()
+      callerName: currentUser.displayName || currentUser.email || currentUser.phoneNumber || "Hermes member",
+      mode: callMode, offer: { type: offer.type, sdp: offer.sdp }, status: "ringing", createdAt: serverTimestamp()
     });
+    setCallStatus("Ringing…"); startRing("outgoing");
     requestServerNotification("call", { conversationId: chat.id, callId: callRef.id });
     callUnsubscribers.push(onSnapshot(callRef, async snap => {
       const data = snap.data();
-      if (!data) return;
-      if (data.answer && !pc.currentRemoteDescription) {
-        await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
-        $("call-status").textContent = "Connecting…";
+      if (!data || peer !== pc) return;
+      if (data.answer && !answerApplied) {
+        answerApplied = true; stopRing();
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+          await flushRemoteIceCandidates(pc);
+          if (!callConnected) setCallStatus("Connecting…");
+        } catch (error) { console.error("Could not apply answer:", error); toast("Could not connect the call."); finishCall(true, "failed"); }
       }
-      if (data.status === "ended") finishCall(false);
-      if (data.status === "declined") { toast("Call declined."); finishCall(false); }
-    }));
+      if (data.status === "declined") { toast(data.busy ? "They're on another call." : "Call declined."); finishCall(false, "declined"); }
+      else if (data.status === "ended") finishCall(false);
+    }, error => { console.error("Call listener failed:", error); toast("Call signalling failed: " + error.message); finishCall(true, "failed"); }));
     listenForCandidates(callRef, "calleeCandidates", pc);
-    // Ringing timeout prevents an abandoned call overlay from staying open forever.
-    callClock = setTimeout(() => { if (activeCallRef && !callConnected) { toast("No answer."); finishCall(true); } }, 45000);
-  } catch (error) { toast(error.message || "Could not start call."); await finishCall(true); }
+    ringTimer = setTimeout(() => { if (activeCallRef && !callConnected) { toast("No answer."); finishCall(true, "no-answer"); } }, 45000);
+  } catch (error) {
+    console.error("Start call failed:", error);
+    toast(error.message || "Could not start call."); await finishCall(true, "failed");
+  } finally { callStarting = false; }
 }
 async function acceptIncomingCall(callRef, data) {
+  clearTimeout(incomingDismissTimer); stopRing(); prepareAudioContext();
   try {
     activeCallRef = callRef; callRole = "callee"; callMode = data.mode || "audio"; callConnected = false; incomingCallSnapshot = null;
-    await loadTurnConfiguration();
-    localStream = await getMedia(callMode);
-    $("local-video").srcObject = localStream;
-    showCall(data.callerName || "Hermes contact", callMode, "Connecting…");
+    answerApplied = false; callEnding = false; callSeconds = 0;
+    showCall(data.callerName || "Hermes contact", callMode, "Connecting…", "active");
+    const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(callMode)]);
+    localStream = media.stream;
+    $("local-video").srcObject = localStream; $("local-video").play?.().catch(() => {});
+    refreshLocalVideoUi();
     const pc = createPeerConnection(callRef, "callee");
     await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+    await flushRemoteIceCandidates(pc);
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    await updateDoc(callRef, { answer:{type:answer.type,sdp:answer.sdp}, status:"accepted" });
+    await updateDoc(callRef, { answer: { type: answer.type, sdp: answer.sdp }, status: "accepted" });
     listenForCandidates(callRef, "callerCandidates", pc);
     callUnsubscribers.push(onSnapshot(callRef, snap => { if (snap.data()?.status === "ended") finishCall(false); }));
-    callClock = setTimeout(() => { if (activeCallRef && !callConnected) { toast("Call connection timed out."); finishCall(true); } }, 45000);
-  } catch (error) { toast(error.message || "Could not accept call."); await finishCall(true); }
+    ringTimer = setTimeout(() => { if (activeCallRef && !callConnected) { toast("Call connection timed out."); finishCall(true, "failed"); } }, 45000);
+  } catch (error) {
+    console.error("Accept call failed:", error);
+    toast(error.message || "Could not accept call."); await finishCall(true, "failed");
+  }
 }
-async function finishCall(updateRemote = true) {
-  clearInterval(callClock); clearTimeout(callClock); callConnected = false; stopCallListeners();
-  if (updateRemote && activeCallRef) {
-    try { await updateDoc(activeCallRef, { status:"ended", endedAt:serverTimestamp() }); } catch {}
-  }
-  if (activeCallRef && currentUser) {
-    try { await addDoc(collection(db,"users",currentUser.uid,"callHistory"), {callId:activeCallRef.id, mode:callMode, role:callRole, status:"ended", createdAt:serverTimestamp(), durationSeconds:callSeconds}); } catch(e) { console.warn("Call history",e); }
-  }
-  if (peer) { peer.ontrack = null; peer.close(); peer = null; }
+async function finishCall(updateRemote = true, outcome) {
+  if (callEnding) return; callEnding = true;
+  const wasConnected = callConnected, ref = activeCallRef, role = callRole, mode = callMode, seconds = callSeconds, peerName = callPeerName;
+  clearInterval(callClock); clearTimeout(ringTimer); clearTimeout(incomingDismissTimer); stopRing(); releaseScreen();
+  callClock = null; ringTimer = null; callConnected = false; stopCallListeners();
+  const hide = () => { $("call-overlay").classList.add("hidden"); $("call-overlay").classList.remove("has-remote-video", "local-on", "connected", "ringing"); };
+  if (peer) { peer.ontrack = null; peer.onconnectionstatechange = null; peer.oniceconnectionstatechange = null; peer.onicecandidate = null; try { peer.close(); } catch {} peer = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  remoteStream = null;
   $("remote-video").srcObject = null; $("remote-audio").srcObject = null; $("local-video").srcObject = null;
-  $("call-overlay").classList.add("hidden");
-  activeCallRef = null; callRole = null; incomingCallSnapshot = null;
-  $("end-call").textContent = "✕";
+  hide();
+  activeCallRef = null; callRole = null; incomingCallSnapshot = null; callSeconds = 0; callStarting = false;
+  if (ref) {
+    if (updateRemote) { try { await updateDoc(ref, { status: "ended", endedAt: serverTimestamp() }); } catch {} }
+    if (currentUser) {
+      const status = outcome || (wasConnected ? "completed" : (role === "caller" ? "no-answer" : "missed"));
+      try { await addDoc(collection(db, "users", currentUser.uid, "callHistory"), { callId: ref.id, mode, role, status, peerName: peerName || "", createdAt: serverTimestamp(), durationSeconds: wasConnected ? seconds : 0 }); }
+      catch (e) { console.warn("Call history", e); }
+    }
+  }
+  callEnding = false;
+}
+function dismissIncoming() {
+  clearTimeout(incomingDismissTimer); stopRing();
+  incomingCallSnapshot = null;
+  if (!activeCallRef) { $("call-overlay").classList.add("hidden"); $("call-overlay").classList.remove("ringing"); }
 }
 $("end-call").addEventListener("click", async () => {
-  if (incomingCallSnapshot && !activeCallRef) {
-    try { await updateDoc(incomingCallSnapshot.ref, { status:"declined" }); } catch {}
-    incomingCallSnapshot = null;
-    $("call-overlay").classList.add("hidden");
-    $("accept-call").classList.add("hidden");
+  if (incomingCallSnapshot && !activeCallRef) { // declining an incoming call
+    const ref = incomingCallSnapshot.ref, name = incomingCallSnapshot.data.callerName, mode = incomingCallSnapshot.data.mode;
+    dismissIncoming();
+    try { await updateDoc(ref, { status: "declined" }); } catch {}
+    try { await addDoc(collection(db, "users", currentUser.uid, "callHistory"), { callId: ref.id, mode: mode || "audio", role: "callee", status: "declined", peerName: name || "", createdAt: serverTimestamp(), durationSeconds: 0 }); } catch {}
     return;
   }
   finishCall(true);
 });
 $("mute-call").addEventListener("click", () => {
-  if (!localStream) return;
-  const track = localStream.getAudioTracks()[0]; if (!track) return;
-  track.enabled = !track.enabled; $("mute-call").classList.toggle("active", !track.enabled);
+  const track = localStream?.getAudioTracks()[0]; if (!track) return;
+  track.enabled = !track.enabled;
+  $("mute-call").classList.toggle("active", !track.enabled);
+  setIcon($("mute-call").querySelector(".ico-slot"), track.enabled ? "mic" : "mic-off");
+  $("mute-call").parentElement.querySelector("small").textContent = track.enabled ? "Mute" : "Unmute";
 });
 $("camera-call").addEventListener("click", () => {
-  if (!localStream) return;
-  const track = localStream.getVideoTracks()[0]; if (!track) return;
-  track.enabled = !track.enabled; $("camera-call").classList.toggle("active", !track.enabled);
+  const track = localStream?.getVideoTracks()[0]; if (!track) return;
+  track.enabled = !track.enabled;
+  $("camera-call").classList.toggle("active", !track.enabled);
+  setIcon($("camera-call").querySelector(".ico-slot"), track.enabled ? "video" : "video-off");
+  $("local-video").style.visibility = track.enabled ? "visible" : "hidden";
+});
+$("flip-call").addEventListener("click", async () => {
+  const old = localStream?.getVideoTracks()[0], sender = peer?.getSenders().find(s => s.track?.kind === "video");
+  if (!old || !sender) return;
+  const next = cameraFacing === "user" ? "environment" : "user";
+  try {
+    const fresh = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next }, width: { ideal: 960 }, height: { ideal: 720 } } });
+    const track = fresh.getVideoTracks()[0];
+    await sender.replaceTrack(track);
+    localStream.removeTrack(old); old.stop(); localStream.addTrack(track);
+    cameraFacing = next; $("local-video").srcObject = localStream; refreshLocalVideoUi();
+  } catch (error) { toast("Could not switch camera."); }
 });
 $("speaker-call").addEventListener("click", () => {
   const audio = $("remote-audio"); audio.muted = !audio.muted;
   $("speaker-call").classList.toggle("active", audio.muted);
+  setIcon($("speaker-call").querySelector(".ico-slot"), audio.muted ? "speaker-off" : "speaker");
+  $("speaker-call").parentElement.querySelector("small").textContent = audio.muted ? "Sound off" : "Sound";
 });
+$("call-overlay").addEventListener("pointerdown", () => { if (peer && remoteStream) playRemoteMedia(); }); // browsers need a tap to start sound
 $("accept-call").addEventListener("click", async () => {
-  if (incomingCallSnapshot) await acceptIncomingCall(incomingCallSnapshot.ref, incomingCallSnapshot.data);
+  if (incomingCallSnapshot && !activeCallRef) await acceptIncomingCall(incomingCallSnapshot.ref, incomingCallSnapshot.data);
 });
+window.addEventListener("pagehide", () => { // best effort: do not leave a ringing call behind
+  if (activeCallRef && callRole === "caller" && !callConnected) { try { updateDoc(activeCallRef, { status: "ended" }); } catch {} }
+});
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wakeLock === null && callConnected) keepScreenAwake(); });
 async function watchIncomingCalls() {
-  const q = query(collectionGroup(db, "calls"), where("calleeId","==",currentUser.uid), where("status","==","ringing"));
+  const q = query(collectionGroup(db, "calls"), where("calleeId", "==", currentUser.uid), where("status", "==", "ringing"));
   if (incomingCallUnsubscribe) incomingCallUnsubscribe();
   incomingCallUnsubscribe = onSnapshot(q, snap => {
     snap.docChanges().forEach(change => {
-      if (change.type !== "added" || activeCallRef) return;
+      if (change.type === "removed") { // caller hung up (or someone else answered) before we picked up
+        if (incomingCallSnapshot?.ref.id === change.doc.id && !activeCallRef) { toast("Missed call."); dismissIncoming(); }
+        return;
+      }
+      if (change.type !== "added") return;
       const data = change.doc.data();
-      incomingCallSnapshot = { ref:change.doc.ref, data };
-      showCall(data.callerName || "Hermes contact", data.mode || "audio", "Incoming call…");
-      $("accept-call").classList.remove("hidden");
-      $("end-call").textContent = "✕";
+      const created = data.createdAt?.toMillis?.();
+      if (created && Date.now() - created > 120000) return; // abandoned "ringing" document from an old session
+      if (activeCallRef || callStarting || incomingCallSnapshot) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
+      incomingCallSnapshot = { ref: change.doc.ref, data };
+      callMode = data.mode || "audio";
+      showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming");
+      prepareAudioContext(); startRing("incoming");
+      clearTimeout(incomingDismissTimer);
+      incomingDismissTimer = setTimeout(() => { if (incomingCallSnapshot && !activeCallRef) dismissIncoming(); }, 50000);
     });
-  }, error => console.warn("Incoming call listener:",error));
+  }, error => { console.error("Incoming call listener:", error); toast(error.code === "failed-precondition" ? "Incoming calls need the Firestore index — deploy firestore.indexes.json." : "Incoming calls unavailable: " + error.message); });
+}
+function callHistoryRow(v) {
+  const row = el("div", "feature-row call-row");
+  const outgoing = v.role === "caller";
+  const labels = { completed: "", declined: "Declined", missed: "Missed", "no-answer": "No answer", failed: "Failed", ended: "" };
+  const bad = ["missed", "failed", "declined"].includes(v.status);
+  const icon = el("span", "call-row-ico" + (bad ? " bad" : "")); icon.innerHTML = svg(v.mode === "video" ? "video" : (outgoing ? "call-out" : "call-in"));
+  const copy = el("div", "call-row-copy");
+  copy.append(el("strong", "", v.peerName || (outgoing ? "Outgoing call" : "Incoming call")));
+  const when = v.createdAt?.toDate ? v.createdAt.toDate().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  const bits = [v.mode === "video" ? "Video" : "Voice", outgoing ? "Outgoing" : "Incoming", labels[v.status] || (v.durationSeconds ? fmtTime(v.durationSeconds) : ""), when].filter(Boolean);
+  copy.append(el("small", "", bits.join(" · ")));
+  row.append(icon, copy); return row;
 }
 
 function showNewChat() { $("find-result").textContent = ""; $("contact-email").value = ""; $("new-chat-dialog").showModal(); }
@@ -663,46 +1054,129 @@ async function showFeatureTab(tab) {
     $("create-community").onclick=async()=>{const name=$("community-name").value.trim(),about=$("community-about").value.trim();if(!name)return toast("Enter a community name.");try{await addDoc(collection(db,"communities"),{name,about,ownerId:currentUser.uid,members:[currentUser.uid],createdAt:serverTimestamp()});toast("Community created.");loadCommunities()}catch(e){toast("Could not create: "+e.message)}};
     await loadCommunities();
   } else if(tab==="calls") {
-    card.innerHTML='<div class="welcome-symbol">⌕</div><div class="eyebrow">RECENT CONNECTIONS</div><h2>Call history</h2><p>Your recent voice and video calls on this account.</p><div id="call-history-feed" class="feature-feed"></div>';
-    try{const snap=await getDocs(query(collection(db,"users",currentUser.uid,"callHistory"),orderBy("createdAt","desc"),limit(30)));const feed=$("call-history-feed");feed.innerHTML="";snap.forEach(d=>{const v=d.data(),row=document.createElement("div");row.className="feature-row";row.textContent=(v.mode==="video"?"▣ Video":"☎ Voice")+" · "+(v.role==="caller"?"Outgoing":"Incoming")+" · "+(v.durationSeconds||0)+" sec";feed.append(row)});if(!snap.size)feed.textContent="No calls yet."}catch(e){toast("Call history unavailable: "+e.message)}
+    card.innerHTML='<div class="welcome-symbol">'+svg("phone","ico big")+'</div><div class="eyebrow">RECENT CONNECTIONS</div><h2>Call history</h2><p>Your recent voice and video calls on this account.</p><div id="call-history-feed" class="feature-feed"></div>';
+    try{const snap=await getDocs(query(collection(db,"users",currentUser.uid,"callHistory"),orderBy("createdAt","desc"),limit(30)));const feed=$("call-history-feed");feed.innerHTML="";snap.forEach(d=>feed.append(callHistoryRow(d.data())));if(!snap.size)feed.textContent="No calls yet."}catch(e){toast("Call history unavailable: "+e.message)}
   }
 }
 async function loadStatuses(){try{const snap=await getDocs(query(collection(db,"statuses"),orderBy("createdAt","desc"),limit(40)));const feed=$("status-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data();if(v.expiresAt?.toDate && v.expiresAt.toDate()<new Date())return;const row=document.createElement("div");row.className="feature-row";row.innerHTML="<strong></strong><p></p>";row.querySelector("strong").textContent=v.name||"Hermes member";row.querySelector("p").textContent=v.text||"";feed.append(row)});if(!feed.children.length)feed.textContent="No recent updates yet."}catch(e){toast("Updates unavailable: "+e.message)}}
 async function loadCommunities(){try{const snap=await getDocs(query(collection(db,"communities"),orderBy("createdAt","desc"),limit(40)));const feed=$("community-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data(),row=document.createElement("div");row.className="feature-row";const title=document.createElement("strong");title.textContent=v.name;const about=document.createElement("p");about.textContent=v.about||"A Hermes community";row.append(title,about);if(!(v.members||[]).includes(currentUser.uid)){const btn=document.createElement("button");btn.textContent="Join";btn.onclick=async()=>{try{await updateDoc(doc(db,"communities",d.id),{members:arrayUnion(currentUser.uid)});toast("Joined community.");loadCommunities()}catch(e){toast(e.message)}};row.append(btn)}else{const joined=document.createElement("small");joined.textContent="Member";row.append(joined)}feed.append(row)});if(!feed.children.length)feed.textContent="No communities yet. Create the first one."}catch(e){toast("Communities unavailable: "+e.message)}}
-async function uploadAttachment(e){const file=e.target.files?.[0];if(!file||!activeChat)return; if(file.size>15*1024*1024){toast("Attachments must be 15 MB or smaller.");e.target.value="";return}try{toast("Uploading attachment…");const path=`chat-media/${activeChat.id}/${currentUser.uid}/${Date.now()}-${file.name.replace(/[^a-z0-9._-]/gi,"_")}`;const target=storageRef(storage,path);await uploadBytes(target,file);const url=await getDownloadURL(target);const messageRef=await addDoc(collection(db,"conversations",activeChat.id,"messages"),{text:"",fileUrl:url,fileName:file.name,fileType:file.type,senderId:currentUser.uid,createdAt:serverTimestamp()});requestServerNotification("message",{conversationId:activeChat.id,messageId:messageRef.id});await setDoc(doc(db,"conversations",activeChat.id),{lastMessage:"📎 "+file.name,updatedAt:serverTimestamp()},{merge:true});toast("Attachment sent.")}catch(err){toast("Upload failed: "+err.message)}finally{e.target.value=""}}
-let activeRecorder = null;
-async function toggleVoiceRecording(){
-  if (activeRecorder && activeRecorder.state === "recording") { activeRecorder.stop(); return; }
-  await recordVoiceMessage();
-}
-async function recordVoiceMessage(){
-  if(!activeChat) return;
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder) return toast("Voice messages are not supported in this browser.");
+async function uploadAttachment(e) {
+  const files = Array.from(e.target.files || []);
+  if (!files.length || !activeChat) return;
   const chatAtStart = activeChat;
+  const tooLarge = files.find(file => file.size > 15 * 1024 * 1024);
+  if (tooLarge) { toast(`${tooLarge.name} is over the 15 MB limit.`); e.target.value = ""; return; }
   try {
-    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    const mimeType = ["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(t=>MediaRecorder.isTypeSupported?.(t));
-    const recorder=new MediaRecorder(stream, mimeType ? {mimeType} : undefined), chunks=[];
-    activeRecorder = recorder;
-    const button=$("voice-message-btn"); let limitTimer;
-    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-    recorder.onstop=async()=>{
-      clearTimeout(limitTimer); stream.getTracks().forEach(t=>t.stop()); button.textContent="🎙"; button.classList.remove("recording"); button.title="Record voice message"; activeRecorder = null;
-      if(!chunks.length) return;
-      try {
-        const blob=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});
-        const ext=blob.type.includes("mp4")?"m4a":"webm";
-        const path=`chat-media/${chatAtStart.id}/${currentUser.uid}/${Date.now()}-voice.${ext}`;
-        const target=storageRef(storage,path); await uploadBytes(target,blob,{contentType:blob.type});
-        const url=await getDownloadURL(target);
-        const messageRef=await addDoc(collection(db,"conversations",chatAtStart.id,"messages"),{text:"",voiceUrl:url,voiceType:blob.type,senderId:currentUser.uid,createdAt:serverTimestamp()});
-        await setDoc(doc(db,"conversations",chatAtStart.id),{lastMessage:"🎙 Voice message",updatedAt:serverTimestamp()},{merge:true});
-        requestServerNotification("message",{conversationId:chatAtStart.id,messageId:messageRef.id}); toast("Voice message sent.");
-      } catch(err){toast("Voice upload failed: "+err.message)}
-    };
-    recorder.start(); button.textContent="■"; button.classList.add("recording"); button.title="Stop and send voice note"; toast("Recording… tap ■ to send. Maximum 2 minutes.");
-    limitTimer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop()},120000);
-  } catch(e){toast("Microphone permission was not granted.")}
+    for (const file of files) {
+      toast(`Uploading ${file.name}…`);
+      const safeName = file.name.replace(/[^a-z0-9._-]/gi, "_");
+      const path = `chat-media/${chatAtStart.id}/${currentUser.uid}/${Date.now()}-${safeName}`;
+      const target = storageRef(storage, path);
+      await uploadBytes(target, file, file.type ? { contentType: file.type } : undefined);
+      const url = await getDownloadURL(target);
+      const messageRef = await addDoc(collection(db, "conversations", chatAtStart.id, "messages"), {
+        text: "", fileUrl: url, fileName: file.name, fileType: file.type || "application/octet-stream",
+        senderId: currentUser.uid, createdAt: serverTimestamp()
+      });
+      requestServerNotification("message", { conversationId: chatAtStart.id, messageId: messageRef.id });
+      await setDoc(doc(db, "conversations", chatAtStart.id), {
+        lastMessage: "📎 " + file.name, updatedAt: serverTimestamp()
+      }, { merge: true });
+    }
+    toast(files.length === 1 ? "Attachment sent." : `${files.length} attachments sent.`);
+  } catch (err) {
+    console.error("Hermes attachment upload failed:", err);
+    toast("Upload failed: " + (err.code || err.message || "Please try again."));
+  } finally { e.target.value = ""; }
+}
+// ===================== Voice notes (recording) =====================
+const VOICE_LIMIT = 120; // seconds
+let rec = null;
+function pickAudioMime() {
+  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/aac", "audio/ogg;codecs=opus"];
+  return candidates.find(t => window.MediaRecorder?.isTypeSupported?.(t)) || "";
+}
+function setRecordingUi(on) {
+  const form = $("message-form"); if (!form) return;
+  form.classList.toggle("recording", on);
+  const btn = $("voice-message-btn");
+  if (btn) {
+    btn.classList.remove("hidden");
+    btn.innerHTML = svg(on ? "send" : "mic");
+    btn.classList.toggle("rec-send", on);
+    btn.setAttribute("aria-label", on ? "Send voice note" : "Record voice note");
+    btn.title = on ? "Send voice note" : "Record voice note";
+  }
+  if (!on) { const t = $("rec-timer"); if (t) t.textContent = "0:00"; syncComposerButtons(); }
+  else $("send-btn")?.classList.add("hidden");
+}
+async function startRecording() {
+  if (rec || !activeChat) return;
+  if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) return toast("Voice notes are not supported in this browser.");
+  if (!window.isSecureContext) return toast("Voice notes need a secure (HTTPS) connection.");
+  if (activeCallRef || incomingCallSnapshot) return toast("Finish your call before recording a voice note.");
+  const chat = activeChat;
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch (error) { return toast(mediaErrorMessage(error)); }
+  if (activeChat?.id !== chat.id || rec) { stream.getTracks().forEach(t => t.stop()); return; } // user left while the permission prompt was open
+  const mimeType = pickAudioMime();
+  let recorder;
+  try { recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined); }
+  catch (error) { stream.getTracks().forEach(t => t.stop()); return toast("This browser could not start recording."); }
+  const state = { recorder, stream, chunks: [], startedAt: Date.now(), chatId: chat.id, cancelled: false, timer: null, done: false };
+  rec = state;
+  recorder.ondataavailable = e => { if (e.data && e.data.size) state.chunks.push(e.data); };
+  recorder.onerror = () => { toast("Recording failed. Please try again."); state.cancelled = true; try { recorder.stop(); } catch { finishRecording(state); } };
+  recorder.onstop = () => finishRecording(state);
+  try { recorder.start(250); } catch (error) { state.cancelled = true; finishRecording(state); return toast("This browser could not start recording."); }
+  setRecordingUi(true);
+  state.timer = setInterval(() => {
+    const s = (Date.now() - state.startedAt) / 1000;
+    const t = $("rec-timer"); if (t) t.textContent = fmtTime(s);
+    if (s >= VOICE_LIMIT) { toast("2 minute limit reached — sending."); stopRecording(); }
+  }, 250);
+}
+function stopRecording() { if (rec && rec.recorder.state === "recording") rec.recorder.stop(); }
+function cancelRecording() {
+  if (!rec) return;
+  rec.cancelled = true;
+  if (rec.recorder.state === "recording") { try { rec.recorder.stop(); return; } catch {} }
+  finishRecording(rec);
+}
+async function finishRecording(state) {
+  if (state.done) return; state.done = true;
+  clearInterval(state.timer); state.stream.getTracks().forEach(t => t.stop());
+  if (rec === state) rec = null;
+  setRecordingUi(false);
+  if (state.cancelled) return;
+  const duration = (Date.now() - state.startedAt) / 1000;
+  if (!state.chunks.length || duration < 1) return toast("Voice note too short — hold on a little longer.");
+  const rawType = state.recorder.mimeType || state.chunks[0].type || "audio/webm";
+  const baseType = rawType.split(";")[0] || "audio/webm";
+  const blob = new Blob(state.chunks, { type: baseType });
+  const ext = baseType.includes("mp4") ? "m4a" : baseType.includes("aac") ? "aac" : baseType.includes("ogg") ? "ogg" : "webm";
+  if (blob.size > 15 * 1024 * 1024) return toast("That voice note is too large to send.");
+  try {
+    toast("Sending voice note…");
+    const path = `chat-media/${state.chatId}/${currentUser.uid}/${Date.now()}-voice.${ext}`;
+    const target = storageRef(storage, path);
+    await uploadBytes(target, blob, { contentType: baseType });
+    const url = await getDownloadURL(target);
+    const messageRef = await addDoc(collection(db, "conversations", state.chatId, "messages"), {
+      text: "", voiceUrl: url, voiceType: baseType, voiceDuration: Math.round(duration), senderId: currentUser.uid, createdAt: serverTimestamp()
+    });
+    await setDoc(doc(db, "conversations", state.chatId), { lastMessage: "🎤 Voice note (" + fmtTime(duration) + ")", updatedAt: serverTimestamp() }, { merge: true });
+    requestServerNotification("message", { conversationId: state.chatId, messageId: messageRef.id });
+    toast("Voice note sent.");
+  } catch (error) {
+    console.error("Voice note upload failed:", error);
+    toast(error.code === "storage/unauthorized" ? "Upload blocked by Storage rules — publish the updated storage.rules." : "Voice note failed: " + (error.code || error.message));
+  }
 }
 
-document.querySelectorAll(".nav-item").forEach(button=>button.addEventListener("click",()=>{document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b===button));showFeatureTab(button.dataset.tab)}));
+document.querySelectorAll(".nav-item").forEach(button => button.addEventListener("click", () => {
+  document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b === button));
+  showFeatureTab(button.dataset.tab);
+  document.body.classList.toggle("chat-open", button.dataset.tab === "chats" && $("chats-view").classList.contains("chat-open"));
+}));

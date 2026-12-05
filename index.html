@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#061b10">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -89,24 +89,24 @@
   </main>
 
 
-  <section id="call-overlay" class="call-overlay hidden" aria-live="polite">
-    <div class="call-card">
-      <div class="call-status" id="call-status">Connecting…</div>
-      <div class="call-avatar" id="call-avatar">H</div>
-      <h2 id="call-name">Hermes contact</h2>
-      <p id="call-kind">Voice call</p>
-      <audio id="remote-audio" autoplay playsinline></audio>
-      <div id="remote-video-wrap" class="remote-video-wrap hidden">
-        <video id="remote-video" autoplay playsinline></video>
-        <video id="local-video" autoplay muted playsinline></video>
+  <section id="call-overlay" class="call-overlay hidden" data-state="outgoing" aria-live="polite" role="dialog" aria-label="Call">
+    <audio id="remote-audio" autoplay playsinline></audio>
+    <div class="call-stage">
+      <video id="remote-video" autoplay playsinline muted></video>
+      <video id="local-video" autoplay muted playsinline></video>
+      <div class="call-shade"></div>
+      <div class="call-top"><div class="call-kind" id="call-kind">Hermes voice call</div><h2 id="call-name">Hermes contact</h2><div class="call-status" id="call-status">Connecting…</div></div>
+      <div class="call-center"><div class="call-avatar-wrap"><div class="call-avatar" id="call-avatar">H</div></div></div>
+      <div class="call-bottom">
+        <div class="call-controls">
+          <div class="cc cc-active"><button id="mute-call" class="call-control" type="button" aria-label="Mute microphone"><span class="ico-slot" data-ico="mic"></span></button><small>Mute</small></div>
+          <div class="cc cc-active"><button id="speaker-call" class="call-control" type="button" aria-label="Call sound"><span class="ico-slot" data-ico="speaker"></span></button><small>Sound</small></div>
+          <div class="cc cc-active cc-video"><button id="camera-call" class="call-control" type="button" aria-label="Turn camera on or off"><span class="ico-slot" data-ico="video"></span></button><small>Camera</small></div>
+          <div class="cc cc-active cc-video"><button id="flip-call" class="call-control" type="button" aria-label="Switch camera"><span class="ico-slot" data-ico="flip"></span></button><small>Flip</small></div>
+          <div class="cc"><button id="end-call" class="call-control end-call" type="button" aria-label="End or decline call"><span class="ico-slot" data-ico="phone-end"></span></button><small class="end-label">End</small></div>
+          <div class="cc cc-incoming"><button id="accept-call" class="call-control accept-call" type="button" aria-label="Accept call"><span class="ico-slot" data-ico="phone"></span></button><small>Accept</small></div>
+        </div>
       </div>
-      <div class="call-controls">
-        <button id="mute-call" class="call-control" type="button">🎙<small>Mute</small></button>
-        <button id="camera-call" class="call-control" type="button">▣<small>Camera</small></button>
-        <button id="speaker-call" class="call-control" type="button">◖<small>Speaker</small></button>
-        <button id="end-call" class="call-control end-call" type="button">✕<small>End</small></button>
-      </div>
-      <button id="accept-call" class="primary-btn hidden" type="button">Accept call <span>→</span></button>
     </div>
   </section>
 
