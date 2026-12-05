@@ -74,6 +74,7 @@ async function loadTurnConfiguration() {
     const data = await response.json();
     if (Array.isArray(data.iceServers) && data.iceServers.length) {
       rtcConfig = { iceServers: data.iceServers, iceCandidatePoolSize: 4 };
+      if (new URLSearchParams(location.search).get("relay") === "1") rtcConfig.iceTransportPolicy = "relay"; // test mode
       relayAvailable = data.iceServers.some(s => s.username);
       turnConfigAt = Date.now();
     }
@@ -758,9 +759,13 @@ function attachRemoteStream() {
 function createPeerConnection(callRef, role) {
   const pc = new RTCPeerConnection(rtcConfig);
   pc._hermesPendingCandidates = [];
+  pc._diag = { host: 0, srflx: 0, relay: 0, errors: [] };
   peer = pc; remoteStream = new MediaStream(); answerApplied = false; callReconnecting = false;
+  pc.onicecandidateerror = e => { if (pc._diag.errors.length < 3) pc._diag.errors.push(`${e.errorCode || "?"}`); };
   pc.onicecandidate = async event => {
     if (!event.candidate || !callRef) return;
+    const kind = (event.candidate.candidate.match(/ typ (\w+)/) || [])[1];
+    if (kind && kind in pc._diag) pc._diag[kind]++;
     try { await addDoc(collection(callRef, role === "caller" ? "callerCandidates" : "calleeCandidates"), event.candidate.toJSON()); }
     catch (error) { console.warn("Could not publish ICE candidate:", error); }
   };
@@ -778,7 +783,9 @@ function createPeerConnection(callRef, role) {
     else if (state === "disconnected") {
       callReconnecting = true; setCallStatus("Connection interrupted… reconnecting");
     } else if (state === "failed") {
-      setCallStatus(relayAvailable ? "Call connection failed" : "Call failed — a TURN relay is needed on this network");
+      const d = pc._diag || {};
+      setCallStatus((relayAvailable ? "Call connection failed" : "Call failed — a TURN relay is needed on this network") + ` (relay ${d.relay || 0}, stun ${d.srflx || 0}${d.errors?.length ? ", err " + d.errors.join("/") : ""})`);
+      console.warn("ICE diagnostics:", d);
       setTimeout(() => { if (peer === pc && pc.connectionState === "failed") { toast("The call could not stay connected."); finishCall(true, "failed"); } }, 4000);
     }
   };
