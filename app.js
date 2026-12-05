@@ -74,7 +74,7 @@ async function loadTurnConfiguration() {
     if (!response.ok) throw new Error(`TURN service returned ${response.status}`);
     const data = await response.json();
     if (Array.isArray(data.iceServers) && data.iceServers.length) {
-      rtcConfig = { iceServers: data.iceServers, iceCandidatePoolSize: 4 };
+      rtcConfig = { iceServers: [...data.iceServers, { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }], iceCandidatePoolSize: 4 };
       if (new URLSearchParams(location.search).get("relay") === "1") rtcConfig.iceTransportPolicy = "relay"; // test mode
       relayAvailable = data.iceServers.some(s => s.username);
       turnConfigAt = Date.now();
@@ -762,7 +762,7 @@ function createPeerConnection(callRef, role) {
   pc._hermesPendingCandidates = [];
   pc._diag = { host: 0, srflx: 0, relay: 0, errors: [] };
   peer = pc; remoteStream = new MediaStream(); answerApplied = false; callReconnecting = false;
-  pc.onicecandidateerror = e => { const tag = `${e.errorCode || "?"}@${String(e.url || "").replace(/^(turns?|stuns?):/, "").split("?")[0]}`; if (pc._diag.errors.length < 4 && !pc._diag.errors.includes(tag)) pc._diag.errors.push(tag); };
+  pc.onicecandidateerror = e => { const url = String(e.url || ""); const tag = `${e.errorCode || "?"} ${url.replace(/^(turns?|stuns?):/, "").replace(/^global\.relay\.metered\.ca/, "metered")}`.replace("?transport=tcp", " tcp"); if (pc._diag.errors.length < 8 && !pc._diag.errors.includes(tag)) pc._diag.errors.push(tag); };
   pc.onicecandidate = async event => {
     if (!event.candidate || !callRef) return;
     const kind = (event.candidate.candidate.match(/ typ (\w+)/) || [])[1];
@@ -785,7 +785,7 @@ function createPeerConnection(callRef, role) {
       callReconnecting = true; setCallStatus("Connection interrupted… reconnecting");
     } else if (state === "failed") {
       const d = pc._diag || {};
-      setCallStatus((relayAvailable ? "Call connection failed" : "Call failed — a TURN relay is needed on this network") + ` (relay ${d.relay || 0}, stun ${d.srflx || 0}${d.errors?.length ? ", err " + d.errors.join("/") : ""})`);
+      setCallStatus((relayAvailable ? "Call connection failed" : "Call failed — a TURN relay is needed on this network") + ` (host ${d.host || 0}, stun ${d.srflx || 0}, relay ${d.relay || 0}${d.errors?.length ? " | errors: " + d.errors.join(" ; ") : ""})`);
       console.warn("ICE diagnostics:", d);
       setTimeout(() => { if (peer === pc && pc.connectionState === "failed") { toast("The call could not stay connected."); finishCall(true, "failed"); } }, 4000);
     }

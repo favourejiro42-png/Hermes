@@ -325,3 +325,5 @@ body{background:var(--bg)}
   .attachment-sheet{bottom:calc(70px + env(safe-area-inset-bottom,0px))}
   .call-top h2{font-size:26px}
 }
+
+.call-status{font-size:14px;line-height:1.35;padding:0 6px;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
