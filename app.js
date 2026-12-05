@@ -8,6 +8,7 @@ import {
   addDoc, serverTimestamp, orderBy, getDocs, collectionGroup, updateDoc, arrayUnion, arrayRemove, limit, deleteField
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_BUCKET } from "/supabase-config.js";
 
 const $ = (id) => document.getElementById(id);
 let registerMode = false, activeChat = null, stopChats = null, stopMessages = null;
@@ -761,7 +762,7 @@ function createPeerConnection(callRef, role) {
   pc._hermesPendingCandidates = [];
   pc._diag = { host: 0, srflx: 0, relay: 0, errors: [] };
   peer = pc; remoteStream = new MediaStream(); answerApplied = false; callReconnecting = false;
-  pc.onicecandidateerror = e => { if (pc._diag.errors.length < 3) pc._diag.errors.push(`${e.errorCode || "?"}`); };
+  pc.onicecandidateerror = e => { const tag = `${e.errorCode || "?"}@${String(e.url || "").replace(/^(turns?|stuns?):/, "").split("?")[0]}`; if (pc._diag.errors.length < 4 && !pc._diag.errors.includes(tag)) pc._diag.errors.push(tag); };
   pc.onicecandidate = async event => {
     if (!event.candidate || !callRef) return;
     const kind = (event.candidate.candidate.match(/ typ (\w+)/) || [])[1];
@@ -1082,6 +1083,37 @@ async function showFeatureTab(tab) {
 }
 async function loadStatuses(){try{const snap=await getDocs(query(collection(db,"statuses"),orderBy("createdAt","desc"),limit(40)));const feed=$("status-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data();if(v.expiresAt?.toDate && v.expiresAt.toDate()<new Date())return;const row=document.createElement("div");row.className="feature-row";row.innerHTML="<strong></strong><p></p>";row.querySelector("strong").textContent=v.name||"Hermes member";row.querySelector("p").textContent=v.text||"";feed.append(row)});if(!feed.children.length)feed.textContent="No recent updates yet."}catch(e){toast("Updates unavailable: "+e.message)}}
 async function loadCommunities(){try{const snap=await getDocs(query(collection(db,"communities"),orderBy("createdAt","desc"),limit(40)));const feed=$("community-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data(),row=document.createElement("div");row.className="feature-row";const title=document.createElement("strong");title.textContent=v.name;const about=document.createElement("p");about.textContent=v.about||"A Hermes community";row.append(title,about);if(!(v.members||[]).includes(currentUser.uid)){const btn=document.createElement("button");btn.textContent="Join";btn.onclick=async()=>{try{await updateDoc(doc(db,"communities",d.id),{members:arrayUnion(currentUser.uid)});toast("Joined community.");loadCommunities()}catch(e){toast(e.message)}};row.append(btn)}else{const joined=document.createElement("small");joined.textContent="Member";row.append(joined)}feed.append(row)});if(!feed.children.length)feed.textContent="No communities yet. Create the first one."}catch(e){toast("Communities unavailable: "+e.message)}}
+// ---- Media storage: Supabase when configured, otherwise Firebase Storage ----
+async function uploadMedia(path, blob, contentType) {
+  const base = (SUPABASE_URL || "").replace(/\/$/, "");
+  if (base && SUPABASE_ANON_KEY) {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const response = await fetch(`${base}/storage/v1/object/${SUPABASE_BUCKET}/${encoded}`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": contentType || "application/octet-stream", "x-upsert": "false", "cache-control": "max-age=31536000" },
+      body: blob
+    });
+    if (!response.ok) {
+      let detail = ""; try { detail = (await response.json()).message || ""; } catch {}
+      const error = new Error(detail || `Supabase upload failed (${response.status})`); error.code = "supabase/" + response.status; throw error;
+    }
+    return `${base}/storage/v1/object/public/${SUPABASE_BUCKET}/${encoded}`;
+  }
+  const target = storageRef(storage, "chat-media/" + path);
+  await uploadBytes(target, blob, contentType ? { contentType } : undefined);
+  return getDownloadURL(target);
+}
+function uploadErrorMessage(error) {
+  const code = error?.code || "";
+  if (code === "storage/unauthorized") return "Upload blocked by Firebase Storage rules.";
+  if (code.startsWith("supabase/")) {
+    const status = code.split("/")[1];
+    if (status === "400" || status === "403" || status === "401") return "Upload blocked — check the Supabase bucket policy and file type limits. " + (error.message || "");
+    if (status === "413") return "That file is too large for the Supabase bucket limit.";
+    if (status === "404") return "Supabase bucket not found — create a public bucket named chat-media.";
+  }
+  return error?.message || code || "Please try again.";
+}
 async function uploadAttachment(e) {
   const files = Array.from(e.target.files || []);
   if (!files.length || !activeChat) return;
@@ -1092,10 +1124,8 @@ async function uploadAttachment(e) {
     for (const file of files) {
       toast(`Uploading ${file.name}…`);
       const safeName = file.name.replace(/[^a-z0-9._-]/gi, "_");
-      const path = `chat-media/${chatAtStart.id}/${currentUser.uid}/${Date.now()}-${safeName}`;
-      const target = storageRef(storage, path);
-      await uploadBytes(target, file, file.type ? { contentType: file.type } : undefined);
-      const url = await getDownloadURL(target);
+      const path = `${chatAtStart.id}/${currentUser.uid}/${Date.now()}-${safeName}`;
+      const url = await uploadMedia(path, file, file.type || "application/octet-stream");
       const messageRef = await addDoc(collection(db, "conversations", chatAtStart.id, "messages"), {
         text: "", fileUrl: url, fileName: file.name, fileType: file.type || "application/octet-stream",
         senderId: currentUser.uid, createdAt: serverTimestamp()
@@ -1108,7 +1138,7 @@ async function uploadAttachment(e) {
     toast(files.length === 1 ? "Attachment sent." : `${files.length} attachments sent.`);
   } catch (err) {
     console.error("Hermes attachment upload failed:", err);
-    toast("Upload failed: " + (err.code || err.message || "Please try again."));
+    toast("Upload failed: " + uploadErrorMessage(err));
   } finally { e.target.value = ""; }
 }
 // ===================== Voice notes (recording) =====================
@@ -1181,10 +1211,8 @@ async function finishRecording(state) {
   if (blob.size > 15 * 1024 * 1024) return toast("That voice note is too large to send.");
   try {
     toast("Sending voice note…");
-    const path = `chat-media/${state.chatId}/${currentUser.uid}/${Date.now()}-voice.${ext}`;
-    const target = storageRef(storage, path);
-    await uploadBytes(target, blob, { contentType: baseType });
-    const url = await getDownloadURL(target);
+    const path = `${state.chatId}/${currentUser.uid}/${Date.now()}-voice.${ext}`;
+    const url = await uploadMedia(path, blob, baseType);
     const messageRef = await addDoc(collection(db, "conversations", state.chatId, "messages"), {
       text: "", voiceUrl: url, voiceType: baseType, voiceDuration: Math.round(duration), senderId: currentUser.uid, createdAt: serverTimestamp()
     });
@@ -1193,7 +1221,7 @@ async function finishRecording(state) {
     toast("Voice note sent.");
   } catch (error) {
     console.error("Voice note upload failed:", error);
-    toast(error.code === "storage/unauthorized" ? "Upload blocked by Storage rules — publish the updated storage.rules." : "Voice note failed: " + (error.code || error.message));
+    toast("Voice note failed: " + uploadErrorMessage(error));
   }
 }
 
