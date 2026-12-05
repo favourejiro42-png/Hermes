@@ -24,6 +24,21 @@ module.exports = async (req, res) => {
     const firebase = getAdmin();
     await firebase.auth().verifyIdToken(match[1]);
 
+    // Preferred: ask Metered for the exact server list for YOUR app (hostname differs per account).
+    const meteredDomain = (process.env.METERED_DOMAIN || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    const meteredKey = process.env.METERED_API_KEY;
+    if (meteredDomain && meteredKey) {
+      try {
+        const response = await fetch(`https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`);
+        if (response.ok) {
+          const iceServers = await response.json();
+          if (Array.isArray(iceServers) && iceServers.length) return res.status(200).json({ iceServers });
+        }
+        console.error("Metered credentials API returned", response.status);
+      } catch (error) { console.error("Metered credentials API failed:", error.message); }
+    }
+    // Fallback: static credentials. TURN_HOST lets you use the hostname shown in your Metered dashboard.
+    const host = (process.env.TURN_HOST || "global.relay.metered.ca").replace(/^(turns?|stuns?):/, "").replace(/:\d+$/, "");
     const username = process.env.TURN_USERNAME;
     const credential = process.env.TURN_CREDENTIAL;
     if (!username || !credential) {
@@ -31,8 +46,8 @@ module.exports = async (req, res) => {
     }
     return res.status(200).json({
       iceServers: [
-        { urls: ["stun:stun.relay.metered.ca:80"] },
-        { urls: ["turn:global.relay.metered.ca:80", "turn:global.relay.metered.ca:80?transport=tcp", "turn:global.relay.metered.ca:443", "turns:global.relay.metered.ca:443?transport=tcp"], username, credential }
+        { urls: [`stun:${host}:80`] },
+        { urls: [`turn:${host}:80`, `turn:${host}:80?transport=tcp`, `turn:${host}:443`, `turns:${host}:443?transport=tcp`], username, credential }
       ]
     });
   } catch (error) {
