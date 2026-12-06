@@ -1110,7 +1110,12 @@ async function uploadMedia(path, blob, contentType) {
     const encoded = path.split("/").map(encodeURIComponent).join("/");
     const response = await fetch(`${base}/storage/v1/object/${SUPABASE_BUCKET}/${encoded}`, {
       method: "POST",
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": contentType || "application/octet-stream", "x-upsert": "false", "cache-control": "max-age=31536000" },
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        // Legacy anon keys are JWTs (start with "eyJ") and go in Authorization too; new "sb_publishable_" keys must only use apikey.
+        ...(SUPABASE_ANON_KEY.startsWith("eyJ") ? { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } : {}),
+        "Content-Type": contentType || "application/octet-stream", "x-upsert": "false", "cache-control": "max-age=31536000"
+      },
       body: blob
     });
     if (!response.ok) {
