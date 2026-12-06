@@ -24,6 +24,30 @@ module.exports = async (req, res) => {
     const firebase = getAdmin();
     await firebase.auth().verifyIdToken(match[1]);
 
+    // Option A (recommended if Metered is blocked on your network): Cloudflare Realtime TURN, free tier.
+    // Needs CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN. Credentials are short-lived and generated per call.
+    const cfKeyId = process.env.CLOUDFLARE_TURN_KEY_ID, cfToken = process.env.CLOUDFLARE_TURN_API_TOKEN;
+    if (cfKeyId && cfToken) {
+      try {
+        const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(cfKeyId)}/credentials/generate`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${cfToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ttl: 86400 })
+        });
+        if (response.ok) {
+          const data = await response.json();
+          let servers = data.iceServers;
+          if (servers && !Array.isArray(servers)) servers = [servers];
+          if (Array.isArray(servers) && servers.length) {
+            // Browsers reject/ignore port 53 URLs; keep only usable ones.
+            servers = servers.map(server => ({ ...server, urls: [].concat(server.urls || []).filter(u => !/:53(\?|$)/.test(u)) })).filter(server => server.urls.length);
+            return res.status(200).json({ iceServers: servers });
+          }
+        }
+        console.error("Cloudflare TURN API returned", response.status);
+      } catch (error) { console.error("Cloudflare TURN API failed:", error.message); }
+    }
+
     // Preferred: ask Metered for the exact server list for YOUR app (hostname differs per account).
     const meteredDomain = (process.env.METERED_DOMAIN || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
     const meteredKey = process.env.METERED_API_KEY;
@@ -44,6 +68,9 @@ module.exports = async (req, res) => {
     if (!username || !credential) {
       return res.status(503).json({ error: "TURN credentials are not configured." });
     }
+    // Any other provider: set TURN_URLS to a comma-separated list, e.g. "turn:relay.example.com:3478,turns:relay.example.com:443?transport=tcp"
+    const customUrls = (process.env.TURN_URLS || "").split(",").map(u => u.trim()).filter(Boolean);
+    if (customUrls.length) return res.status(200).json({ iceServers: [{ urls: customUrls, username, credential }] });
     return res.status(200).json({
       iceServers: [
         { urls: [`stun:${host}:80`] },
