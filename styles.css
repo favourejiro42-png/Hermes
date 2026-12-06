@@ -327,3 +327,6 @@ body{background:var(--bg)}
 }
 
 .call-status{font-size:14px;line-height:1.35;padding:0 6px;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
+
+.call-detail{margin-top:8px;font-size:12px;line-height:1.4;color:#a9c4b4;max-width:100%;overflow-wrap:anywhere;word-break:break-word;padding:0 8px}
+.call-detail:empty{display:none}

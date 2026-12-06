@@ -59,12 +59,14 @@ function mediaErrorMessage(error) {
 paintIcons();
 
 // ---- Calling configuration ------------------------------------------------
-const STUN_ONLY = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.relay.metered.ca:80"] }], iceCandidatePoolSize: 4 };
+const STUN_ONLY = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.relay.metered.ca:80"] }] };
 let rtcConfig = STUN_ONLY, turnConfigAt = 0, relayAvailable = false;
 async function loadTurnConfiguration() {
   // Cache a good TURN response for 20 minutes. A failure is NOT cached, so the next call retries.
   if (turnConfigAt && Date.now() - turnConfigAt < 20 * 60 * 1000) return;
   rtcConfig = STUN_ONLY; relayAvailable = false;
+  // Test mode: open the site as /?stun=1 to use ONLY Google STUN (no relay), like a basic WebRTC demo.
+  if (new URLSearchParams(location.search).get("stun") === "1") { rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }; turnConfigAt = Date.now(); return; }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000); // never let a slow API block the call
   try {
@@ -74,7 +76,7 @@ async function loadTurnConfiguration() {
     if (!response.ok) throw new Error(`TURN service returned ${response.status}`);
     const data = await response.json();
     if (Array.isArray(data.iceServers) && data.iceServers.length) {
-      rtcConfig = { iceServers: [...data.iceServers, { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }], iceCandidatePoolSize: 4 };
+      rtcConfig = { iceServers: [...data.iceServers, { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] };
       if (new URLSearchParams(location.search).get("relay") === "1") rtcConfig.iceTransportPolicy = "relay"; // test mode
       relayAvailable = data.iceServers.some(s => s.username);
       turnConfigAt = Date.now();
@@ -699,7 +701,7 @@ function showCall(name, mode, status, state) {
   $("call-name").textContent = name;
   $("call-avatar").textContent = initials(name);
   $("call-kind").textContent = mode === "video" ? "Hermes video call" : "Hermes voice call";
-  setCallStatus(status); setCallState(state);
+  setCallStatus(status); setCallState(state); $("call-detail").textContent = "";
   setIcon($("mute-call").querySelector(".ico-slot"), "mic");
   setIcon($("speaker-call").querySelector(".ico-slot"), "speaker");
   setIcon($("camera-call").querySelector(".ico-slot"), "video");
@@ -760,15 +762,23 @@ function attachRemoteStream() {
 function createPeerConnection(callRef, role) {
   const pc = new RTCPeerConnection(rtcConfig);
   pc._hermesPendingCandidates = [];
-  pc._diag = { host: 0, srflx: 0, relay: 0, errors: [] };
+  pc._diag = { host: 0, srflx: 0, relay: 0, errors: [], sent: 0, sendFail: 0, sendErr: "" };
+  pc._added = 0; pc._queue = []; pc._canSend = role === "callee"; pc._remoteList = [];
+  const candidateField = role === "caller" ? "callerCandidates" : "calleeCandidates";
+  // Candidates live in the SAME call document as the offer/answer (already readable/writable by both people),
+  // so no extra Firestore rules are needed for them.
+  pc._pushCandidate = async candidate => {
+    try { await updateDoc(callRef, { [candidateField]: arrayUnion(candidate) }); pc._diag.sent++; }
+    catch (error) { pc._diag.sendFail++; pc._diag.sendErr = error.code || error.message; console.warn("Could not publish ICE candidate:", error); }
+  };
   peer = pc; remoteStream = new MediaStream(); answerApplied = false; callReconnecting = false;
   pc.onicecandidateerror = e => { const url = String(e.url || ""); const tag = `${e.errorCode || "?"} ${url.replace(/^(turns?|stuns?):/, "").replace(/^global\.relay\.metered\.ca/, "metered")}`.replace("?transport=tcp", " tcp"); if (pc._diag.errors.length < 8 && !pc._diag.errors.includes(tag)) pc._diag.errors.push(tag); };
-  pc.onicecandidate = async event => {
+  pc.onicecandidate = event => {
     if (!event.candidate || !callRef) return;
     const kind = (event.candidate.candidate.match(/ typ (\w+)/) || [])[1];
     if (kind && kind in pc._diag) pc._diag[kind]++;
-    try { await addDoc(collection(callRef, role === "caller" ? "callerCandidates" : "calleeCandidates"), event.candidate.toJSON()); }
-    catch (error) { console.warn("Could not publish ICE candidate:", error); }
+    const candidate = JSON.parse(JSON.stringify(event.candidate.toJSON())); // Firestore rejects undefined fields
+    if (pc._canSend) pc._pushCandidate(candidate); else pc._queue.push(candidate);
   };
   // One shared MediaStream built from the arriving tracks: works even when the browser gives no event.streams[0].
   pc.ontrack = event => {
@@ -785,7 +795,12 @@ function createPeerConnection(callRef, role) {
       callReconnecting = true; setCallStatus("Connection interrupted… reconnecting");
     } else if (state === "failed") {
       const d = pc._diag || {};
-      setCallStatus((relayAvailable ? "Call connection failed" : "Call failed — a TURN relay is needed on this network") + ` (host ${d.host || 0}, stun ${d.srflx || 0}, relay ${d.relay || 0}${d.errors?.length ? " | errors: " + d.errors.join(" ; ") : ""})`);
+      $("call-overlay").classList.remove("ringing");
+      setCallStatus("Couldn't connect the call");
+      $("call-detail").textContent = (relayAvailable
+        ? "These two networks can't reach each other directly and the relay didn't answer. Try Wi-Fi on both phones."
+        : "These two networks can't reach each other directly, and no relay is set up. Try Wi-Fi on both phones.")
+        + ` [host ${d.host || 0}, stun ${d.srflx || 0}, relay ${d.relay || 0} | routes sent ${d.sent || 0}${d.sendFail ? " (failed " + d.sendFail + ": " + d.sendErr + ")" : ""}, received ${pc._added || 0}${d.errors?.length ? " | " + d.errors.join(" ; ") : ""}]`;
       console.warn("ICE diagnostics:", d);
       setTimeout(() => { if (peer === pc && pc.connectionState === "failed") { toast("The call could not stay connected."); finishCall(true, "failed"); } }, 4000);
     }
@@ -801,17 +816,18 @@ function markCallConnected() {
   if (callConnected) return;
   callConnected = true;
   clearTimeout(ringTimer); stopRing();
-  setCallState("active"); $("call-overlay").classList.add("connected");
+  setCallState("active"); $("call-overlay").classList.add("connected"); $("call-detail").textContent = "";
   clearInterval(callClock); callSeconds = 0;
   const paint = () => { if (!callReconnecting) setCallStatus(`${fmtTime(callSeconds)}`); };
   callClock = setInterval(() => { callSeconds++; paint(); }, 1000);
   setCallStatus("00:00"); keepScreenAwake();
 }
-function listenForCandidates(callRef, subcollection, pc) {
-  const unsub = onSnapshot(collection(callRef, subcollection), snap => {
-    snap.docChanges().forEach(change => { if (change.type === "added") addRemoteIceCandidate(pc, change.doc.data()); });
-  }, error => { console.warn("ICE candidate listener failed:", error); toast("Call network setup failed: " + error.message); });
-  callUnsubscribers.push(unsub);
+async function processRemoteCandidates(pc) {
+  if (!pc || !pc.remoteDescription) return; // called again as soon as the remote description is set
+  while (pc._added < pc._remoteList.length) {
+    const candidate = pc._remoteList[pc._added++];
+    try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (error) { console.warn("Could not add remote ICE candidate:", error); }
+  }
 }
 function resetCallState() {
   clearInterval(callClock); clearTimeout(ringTimer); clearTimeout(incomingDismissTimer);
@@ -843,25 +859,27 @@ async function startCall(chat, mode) {
     await setDoc(callRef, {
       conversationId: chat.id, callerId: currentUser.uid, calleeId: other,
       callerName: currentUser.displayName || currentUser.email || currentUser.phoneNumber || "Hermes member",
-      mode: callMode, offer: { type: offer.type, sdp: offer.sdp }, status: "ringing", createdAt: serverTimestamp()
+      mode: callMode, offer: { type: offer.type, sdp: offer.sdp }, status: "ringing", createdAt: serverTimestamp(),
+      callerCandidates: [], calleeCandidates: []
     });
+    pc._canSend = true; pc._queue.splice(0).forEach(pc._pushCandidate); // send routes gathered while the document was being created
     setCallStatus("Ringing…"); startRing("outgoing");
     requestServerNotification("call", { conversationId: chat.id, callId: callRef.id });
     callUnsubscribers.push(onSnapshot(callRef, async snap => {
       const data = snap.data();
       if (!data || peer !== pc) return;
+      pc._remoteList = data.calleeCandidates || [];
       if (data.answer && !answerApplied) {
         answerApplied = true; stopRing();
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
-          await flushRemoteIceCandidates(pc);
           if (!callConnected) setCallStatus("Connecting…");
         } catch (error) { console.error("Could not apply answer:", error); toast("Could not connect the call."); finishCall(true, "failed"); }
       }
+      await processRemoteCandidates(pc);
       if (data.status === "declined") { toast(data.busy ? "They're on another call." : "Call declined."); finishCall(false, "declined"); }
       else if (data.status === "ended") finishCall(false);
     }, error => { console.error("Call listener failed:", error); toast("Call signalling failed: " + error.message); finishCall(true, "failed"); }));
-    listenForCandidates(callRef, "calleeCandidates", pc);
     ringTimer = setTimeout(() => { if (activeCallRef && !callConnected) { toast("No answer."); finishCall(true, "no-answer"); } }, 45000);
   } catch (error) {
     console.error("Start call failed:", error);
@@ -880,12 +898,14 @@ async function acceptIncomingCall(callRef, data) {
     refreshLocalVideoUi();
     const pc = createPeerConnection(callRef, "callee");
     await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
-    await flushRemoteIceCandidates(pc);
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     await updateDoc(callRef, { answer: { type: answer.type, sdp: answer.sdp }, status: "accepted" });
-    listenForCandidates(callRef, "callerCandidates", pc);
-    callUnsubscribers.push(onSnapshot(callRef, snap => { if (snap.data()?.status === "ended") finishCall(false); }));
+    callUnsubscribers.push(onSnapshot(callRef, snap => {
+      const d = snap.data(); if (!d || peer !== pc) return;
+      pc._remoteList = d.callerCandidates || []; processRemoteCandidates(pc);
+      if (d.status === "ended") finishCall(false);
+    }));
     ringTimer = setTimeout(() => { if (activeCallRef && !callConnected) { toast("Call connection timed out."); finishCall(true, "failed"); } }, 45000);
   } catch (error) {
     console.error("Accept call failed:", error);
