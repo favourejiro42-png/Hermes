@@ -10,6 +10,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_BUCKET } from "/supabase-config.js";
+import { USE_RELAY } from "/call-config.js";
 
 const $ = (id) => document.getElementById(id);
 let registerMode = false, activeChat = null, stopChats = null, stopMessages = null;
@@ -64,14 +65,15 @@ function mediaErrorMessage(error) {
 paintIcons();
 
 // ---- Calling configuration ------------------------------------------------
-const STUN_ONLY = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.relay.metered.ca:80"] }] };
+const STUN_ONLY = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
 let rtcConfig = STUN_ONLY, turnConfigAt = 0, relayAvailable = false;
 async function loadTurnConfiguration() {
   // Cache a good TURN response for 20 minutes. A failure is NOT cached, so the next call retries.
   if (turnConfigAt && Date.now() - turnConfigAt < 20 * 60 * 1000) return;
   rtcConfig = STUN_ONLY; relayAvailable = false;
-  // Test mode: open the site as /?stun=1 to use ONLY Google STUN (no relay), like a basic WebRTC demo.
-  if (new URLSearchParams(location.search).get("stun") === "1") { rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }; turnConfigAt = Date.now(); return; }
+  // Default: Google STUN only (proven on the real phones). The relay is opt-in: USE_RELAY in call-config.js, or /?relay=1 to try it.
+  const wantRelay = USE_RELAY || new URLSearchParams(location.search).get("relay") === "1";
+  if (!wantRelay) { turnConfigAt = Date.now(); return; }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000); // never let a slow API block the call
   try {
@@ -1053,7 +1055,7 @@ function createPeerConnection(callRef, role) {
       setCallStatus("Couldn't connect the call");
       $("call-detail").textContent = (relayAvailable
         ? "These two networks can't reach each other directly and the relay didn't answer. Try Wi-Fi on both phones."
-        : "These two networks can't reach each other directly, and no relay is set up. Try Wi-Fi on both phones.")
+        : "These two phones couldn't find a direct route to each other. Try again, or put both on Wi-Fi.")
         + ` [host ${d.host || 0}, stun ${d.srflx || 0}, relay ${d.relay || 0} | routes sent ${d.sent || 0}${d.sendFail ? " (failed " + d.sendFail + ": " + d.sendErr + ")" : ""}, received ${pc._added || 0}${d.errors?.length ? " | " + d.errors.join(" ; ") : ""}]`;
       console.warn("ICE diagnostics:", d);
       setTimeout(() => { if (peer === pc && pc.connectionState === "failed") { toast("The call could not stay connected."); finishCall(true, "failed"); } }, 4000);
