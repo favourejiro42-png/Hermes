@@ -30,7 +30,7 @@
       <h1 id="auth-title">Welcome back.</h1>
       <p id="auth-subtitle">Pick up right where your conversations left off.</p>
       <div class="auth-preferences"><label>Language<select id="language-select" aria-label="Choose language"><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="pt">Português</option><option value="ar">العربية</option><option value="ha">Hausa</option><option value="yo">Yorùbá</option><option value="ig">Igbo</option><option value="hi">हिन्दी</option><option value="zh">中文</option></select></label></div>
-      <div class="auth-methods"><button type="button" class="auth-method active" data-auth-method="email">Email</button><button type="button" class="auth-method" data-auth-method="phone">Phone number</button></div>
+      <div class="auth-methods hidden"><button type="button" class="auth-method active" data-auth-method="email">Email</button><button type="button" class="auth-method" data-auth-method="phone">Phone number</button></div>
       <form id="auth-form">
         <div id="email-auth-fields"><label>Email address<input id="auth-email" type="email" placeholder="you@example.com" autocomplete="email" required></label><label>Password<input id="auth-password" type="password" placeholder="At least 6 characters" autocomplete="current-password" minlength="6" required></label><button type="button" id="forgot-password" class="forgot-link">Forgot password?</button></div>
         <div id="phone-auth-fields" class="hidden"><label>Phone number</label><div class="phone-entry"><select id="country-code" aria-label="Country calling code"></select><input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="Phone number"></div><button id="send-otp-btn" class="outline-btn full-width" type="button">Send verification code</button><label id="otp-field" class="hidden">6-digit verification code<input id="auth-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter SMS code"></label><div id="recaptcha-container"></div><small id="phone-auth-help" class="auth-help">We'll text you a one-time code to verify your number.</small></div>
@@ -128,11 +128,18 @@
       <p class="profile-email" id="profile-email-display"></p>
       <section class="profile-phone-link" aria-labelledby="profile-phone-title">
         <div class="profile-phone-heading"><strong id="profile-phone-title">Phone number</strong><span id="profile-phone-status">Not linked</span></div>
-        <p id="profile-phone-description">Add and verify a phone number so friends can find you on Hermes.</p>
-        <div class="profile-phone-entry"><select id="profile-country-code" aria-label="Country calling code"></select><input id="profile-phone-input" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="Phone number"></div>
-        <button id="profile-send-otp" class="outline-btn full-width" type="button">Send verification code</button>
-        <div id="profile-phone-verify" class="hidden"><input id="profile-phone-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit SMS code"><button id="profile-link-phone" class="primary-btn full-width" type="button">Verify and link number</button></div>
-        <div id="profile-phone-recaptcha"></div><small id="profile-phone-help" class="profile-phone-help">SMS charges may apply depending on your carrier.</small>
+        <p id="profile-phone-description">Link your number so friends can find you on Hermes.</p>
+        <div id="profile-phone-entry-wrap">
+          <div class="profile-phone-entry"><select id="profile-country-code" aria-label="Country"></select><input id="profile-phone-input" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="Phone number"></div>
+          <button id="profile-send-otp" class="outline-btn full-width" type="button">Get my link code</button>
+        </div>
+        <div id="profile-phone-verify" class="hidden">
+          <div class="link-code-card"><small>Your one-time link code</small><strong id="link-code-display">000 000</strong><small id="link-code-timer">Expires in 10:00</small></div>
+          <input id="profile-phone-otp" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Type the code to confirm">
+          <button id="profile-link-phone" class="primary-btn full-width" type="button">Confirm and link number</button>
+        </div>
+        <button id="profile-unlink-phone" class="link-btn hidden" type="button">Remove this number</button>
+        <small id="profile-phone-help" class="profile-phone-help">Supported: Nigeria, United States, Spain, Algeria and the Philippines. Each number can be linked to one account. Numbers are not checked by text message.</small>
       </section>
       <label>Display name<input id="profile-name-input" maxlength="40" placeholder="Your name"></label>
       <label>About<textarea id="profile-about-input" maxlength="140" placeholder="A little about you"></textarea></label>

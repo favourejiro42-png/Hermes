@@ -391,67 +391,95 @@ async function editProfile() {
   $("profile-name-input").value = currentProfile.displayName || currentUser.displayName || "";
   $("profile-about-input").value = currentProfile.about || "";
   $("profile-email-display").textContent = currentUser.email ? `Email: ${currentUser.email}` : "No email address linked";
-  const linkedPhone = currentUser.phoneNumber || currentProfile.phoneNumber || "";
-  $("profile-phone-status").textContent = linkedPhone ? "✓ Verified" : "Not linked";
-  $("profile-phone-description").textContent = linkedPhone ? `Linked number: ${linkedPhone}` : "Add and verify a phone number so friends can find you on Hermes.";
-  $("profile-phone-input").value = ""; $("profile-phone-otp").value = "";
-  $("profile-phone-verify").classList.add("hidden"); profilePhoneVerificationId = null; profilePendingPhone = "";
+  refreshPhoneLinkUi();
   paintSelfAvatars();
   $("profile-dialog").showModal();
 }
-// Link a phone number to an existing email account without creating a second account.
+// ---- Phone linking (one-time in-app code; the server issues and checks it, see api/phone-link.js) ----
+const LINK_COUNTRIES = [
+  { name: "Nigeria", dial: "+234", re: /^[789][01]\d{8}$/, strip0: true },
+  { name: "United States", dial: "+1", re: /^[2-9]\d{2}[2-9]\d{6}$/, strip0: false },
+  { name: "Spain", dial: "+34", re: /^[6-9]\d{8}$/, strip0: false },
+  { name: "Algeria", dial: "+213", re: /^[567]\d{8}$/, strip0: true },
+  { name: "Philippines", dial: "+63", re: /^9\d{9}$/, strip0: true }
+];
+let linkCountdown = null, linkCooldownUntil = 0;
 function fillProfileCountryCodes() {
   const select = $("profile-country-code"); if (!select || select.options.length) return;
-  countries.forEach(([name, code, dial]) => { const option = document.createElement("option"); option.value = dial; option.textContent = `${name} (${dial})`; if (code === "NG") option.selected = true; select.appendChild(option); });
+  LINK_COUNTRIES.forEach(c => { const option = document.createElement("option"); option.value = c.dial; option.textContent = `${c.name} (${c.dial})`; select.appendChild(option); });
 }
 fillProfileCountryCodes();
-function profilePhoneE164() {
+function parseLinkPhone() {
+  const country = LINK_COUNTRIES.find(c => c.dial === $("profile-country-code").value); if (!country) return null;
   let raw = $("profile-phone-input").value.trim().replace(/[\s().-]/g, "");
-  if (raw.startsWith("+")) return raw;
-  raw = raw.replace(/^0+/, "");
-  return `${$("profile-country-code").value}${raw}`;
+  if (raw.startsWith("+")) { if (!raw.startsWith(country.dial)) return null; raw = raw.slice(country.dial.length); }
+  if (country.strip0) raw = raw.replace(/^0/, "");
+  if (!/^\d+$/.test(raw) || !country.re.test(raw)) return null;
+  return { country, number: raw, e164: country.dial + raw };
+}
+async function phoneLinkApi(payload) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/phone-link", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(payload), cache: "no-store" });
+  let data = {}; try { data = await response.json(); } catch {}
+  if (!response.ok) { const error = new Error(data.error || `Request failed (${response.status})`); error.status = response.status; error.retryAfter = data.retryAfter; throw error; }
+  return data;
+}
+function stopLinkCountdown() { if (linkCountdown) { clearInterval(linkCountdown); linkCountdown = null; } }
+function refreshPhoneLinkUi() {
+  const phone = currentProfile.phoneNumber || "";
+  const linked = !!phone;
+  $("profile-phone-status").textContent = linked ? "✓ Linked" : "Not linked";
+  $("profile-phone-status").classList.toggle("is-linked", linked);
+  $("profile-phone-description").textContent = linked ? `Linked number: ${phone}` : "Link your number so friends can find you on Hermes.";
+  $("profile-phone-entry-wrap").classList.toggle("hidden", linked);
+  $("profile-unlink-phone").classList.toggle("hidden", !linked);
+  $("profile-phone-verify").classList.add("hidden");
+  $("profile-phone-input").value = ""; $("profile-phone-otp").value = ""; stopLinkCountdown();
+}
+function showLinkCode(code, seconds) {
+  $("link-code-display").textContent = `${code.slice(0, 3)} ${code.slice(3)}`;
+  $("profile-phone-verify").classList.remove("hidden"); $("profile-phone-otp").value = "";
+  const until = Date.now() + seconds * 1000; stopLinkCountdown();
+  const tick = () => {
+    const left = Math.max(0, Math.round((until - Date.now()) / 1000));
+    $("link-code-timer").textContent = left ? `Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "Code expired. Request a new one.";
+    if (!left) stopLinkCountdown();
+  };
+  tick(); linkCountdown = setInterval(tick, 1000); $("profile-phone-otp").focus();
 }
 $("profile-send-otp").addEventListener("click", async () => {
   if (!currentUser) return;
-  if (currentUser.phoneNumber) return toast("A phone number is already linked to this account.");
-  const phone = profilePhoneE164();
-  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return toast("Enter a valid international phone number.");
+  const parsed = parseLinkPhone();
+  if (!parsed) return toast("Enter a valid number for the country you selected.");
+  if (Date.now() < linkCooldownUntil) return toast(`Please wait ${Math.ceil((linkCooldownUntil - Date.now()) / 1000)} seconds before asking again.`);
+  const button = $("profile-send-otp"); button.disabled = true;
   try {
-    if (profilePhoneVerifier) { try { profilePhoneVerifier.clear(); } catch {} profilePhoneVerifier = null; }
-    freshRecaptchaContainer("profile-phone-recaptcha");
-    profilePhoneVerifier = new RecaptchaVerifier(auth, "profile-phone-recaptcha", { size: "invisible" });
-    const provider = new PhoneAuthProvider(auth);
-    profilePendingPhone = phone;
-    profilePhoneVerificationId = await provider.verifyPhoneNumber(phone, profilePhoneVerifier);
-    $("profile-phone-verify").classList.remove("hidden");
-    $("profile-phone-help").textContent = `Verification code sent to ${phone}.`;
-    toast("SMS verification code sent.");
+    const result = await phoneLinkApi({ action: "request", country: parsed.country.dial, number: parsed.number });
+    if (result.alreadyLinked) { currentProfile = { ...currentProfile, phoneNumber: result.phone }; refreshPhoneLinkUi(); return toast("That number is already linked to your account."); }
+    linkCooldownUntil = Date.now() + 30000;
+    showLinkCode(result.code, result.expiresInSeconds || 600);
+    $("profile-phone-help").textContent = `Code created for ${result.phone}. Type it below to finish. It works once, only for this number and only on your account.`;
   } catch (error) {
-    console.error("Phone linking OTP failed:", error);
-    toast(error.code === "auth/credential-already-in-use" ? "That number is already linked to another account." : `Could not send code: ${error.message}`);
-    if (profilePhoneVerifier) { try { profilePhoneVerifier.clear(); } catch {} profilePhoneVerifier = null; }
-  }
+    toast(error.status === 429 ? `Too many attempts. Try again in ${Math.max(1, Math.ceil((error.retryAfter || 60) / 60))} min.` : error.message);
+  } finally { button.disabled = false; }
 });
 $("profile-link-phone").addEventListener("click", async () => {
   const code = $("profile-phone-otp").value.trim();
-  if (!profilePhoneVerificationId) return toast("Request a verification code first.");
-  if (!/^\d{6}$/.test(code)) return toast("Enter the 6-digit SMS code.");
+  if (!/^\d{6}$/.test(code)) return toast("Enter the 6-digit code shown above.");
+  const button = $("profile-link-phone"); button.disabled = true;
   try {
-    const credential = PhoneAuthProvider.credential(profilePhoneVerificationId, code);
-    const result = await linkWithCredential(currentUser, credential);
-    currentUser = result.user;
-    await setDoc(doc(db, "users", currentUser.uid), { phoneNumber: currentUser.phoneNumber, updatedAt: serverTimestamp() }, { merge: true });
-    await setDoc(doc(db, "publicProfiles", currentUser.uid), { uid: currentUser.uid, displayName: currentProfile.displayName || currentUser.displayName || "Hermes member", phoneNumber: currentUser.phoneNumber, updatedAt: serverTimestamp() }, { merge: true });
-    currentProfile = { ...currentProfile, phoneNumber: currentUser.phoneNumber };
-    $("profile-phone-status").textContent = "✓ Verified";
-    $("profile-phone-description").textContent = `Linked number: ${currentUser.phoneNumber}`;
-    $("profile-phone-input").value = ""; $("profile-phone-verify").classList.add("hidden");
-    profilePhoneVerificationId = null; profilePendingPhone = "";
-    toast("Phone number verified and linked to your account.");
-  } catch (error) {
-    console.error("Phone linking failed:", error);
-    toast(error.code === "auth/credential-already-in-use" ? "This number belongs to another Hermes account." : error.code === "auth/invalid-verification-code" ? "That verification code is incorrect." : `Could not link number: ${error.message}`);
-  }
+    const result = await phoneLinkApi({ action: "confirm", code });
+    currentProfile = { ...currentProfile, phoneNumber: result.phone, phoneLinked: true };
+    refreshPhoneLinkUi(); toast("Phone number linked to your account.");
+    $("profile-phone-help").textContent = "Supported: Nigeria, United States, Spain, Algeria and the Philippines. Each number can be linked to one account. Numbers are not checked by text message.";
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+});
+$("profile-unlink-phone").addEventListener("click", async () => {
+  const ok = await askConfirm("Remove this number?", "Friends will no longer be able to find you by this number. You can link it again later.", "Remove");
+  if (!ok) return;
+  try { await phoneLinkApi({ action: "unlink" }); currentProfile = { ...currentProfile, phoneNumber: "", phoneLinked: false }; refreshPhoneLinkUi(); toast("Number removed."); }
+  catch (error) { toast(error.message); }
 });
 
 $("profile-save-btn").addEventListener("click", async (event) => {
@@ -783,7 +811,7 @@ function askConfirm(title, body, okLabel = "OK") {
     const done = value => { overlay.remove(); resolve(value); };
     card.querySelector(".confirm-cancel").onclick = () => done(false); card.querySelector(".confirm-ok").onclick = () => done(true);
     overlay.addEventListener("click", e => { if (e.target === overlay) done(false); });
-    overlay.append(card); document.body.append(overlay);
+    overlay.append(card); (document.querySelector("dialog[open]") || document.body).append(overlay); // inside an open dialog it would otherwise be hidden behind it
   });
 }
 async function deleteSelected() {
@@ -1292,13 +1320,13 @@ $("find-contact-btn").addEventListener("click", async () => {
     let found;
     if (isPhone) {
       let phone = identifier.replace(/[\s().-]/g, "");
-      if (!phone.startsWith("+")) phone = "+" + phone;
+      if (!phone.startsWith("+")) phone = /^0\d{10}$/.test(phone) ? "+234" + phone.slice(1) : "+" + phone;
       found = await getDocs(query(collection(db, "users"), where("phoneNumber", "==", phone)));
     } else {
       const email=identifier.toLowerCase();
       found = await getDocs(query(collection(db, "users"), where("email", "==", email)));
     }
-    if (found.empty) { $("find-result").textContent = "No Hermes account found with that email."; return; }
+    if (found.empty) { $("find-result").textContent = "No Hermes account found. Check the email, or the full number with its country code."; return; }
     const person = found.docs[0].data();
     if (person.uid === currentUser.uid) { $("find-result").textContent = "That's your own account."; return; }
     const members = [currentUser.uid, person.uid].sort();
