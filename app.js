@@ -1,7 +1,8 @@
 import { auth, db, storage } from "/firebase.js";
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPhoneNumber, RecaptchaVerifier,
-  onAuthStateChanged, updateProfile, signOut, PhoneAuthProvider, linkWithCredential
+  onAuthStateChanged, updateProfile, signOut, PhoneAuthProvider, linkWithCredential,
+  GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   doc, setDoc, getDoc, collection, query, where, onSnapshot,
@@ -94,6 +95,35 @@ function toast(message) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
   setTimeout(() => $("toast").classList.remove("show"), 2800);
+}
+// ---- Google sign-in and password reset ----
+getRedirectResult(auth).catch(error => { if (error?.code && error.code !== "auth/no-auth-event") console.warn("Google redirect sign-in:", error); });
+$("google-signin").addEventListener("click", async () => {
+  const button = $("google-signin"); button.disabled = true;
+  const provider = new GoogleAuthProvider(); provider.setCustomParameters({ prompt: "select_account" });
+  try { await signInWithPopup(auth, provider); }
+  catch (caught) {
+    let error = caught;
+    if (["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"].includes(error.code)) {
+      try { await signInWithRedirect(auth, provider); return; } catch (second) { error = second; }
+    }
+    if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") { /* the person closed the window */ }
+    else if (error.code === "auth/unauthorized-domain") toast("This web address isn't authorized yet: Firebase > Authentication > Settings > Authorized domains.");
+    else if (error.code === "auth/operation-not-allowed") toast("Google sign-in is switched off: Firebase > Authentication > Sign-in method > Google.");
+    else if (error.code === "auth/network-request-failed") toast("No connection. Check your internet and try again.");
+    else toast("Google sign-in didn't complete. If you are inside an app window, open Hermes in your browser. (" + (error.code || error.message) + ")");
+  } finally { button.disabled = false; }
+});
+$("forgot-password").addEventListener("click", async () => {
+  const email = $("auth-email").value.trim();
+  if (!email) { toast("Type your email above first, then tap Forgot password."); $("auth-email").focus(); return; }
+  try { await sendPasswordResetEmail(auth, email); toast("If an account exists for that email, a reset link is on its way. Check spam too."); }
+  catch (error) { toast(error.code === "auth/invalid-email" ? "That email address doesn't look right." : error.code === "auth/too-many-requests" ? "Too many attempts. Try again in a little while." : "Could not send the reset email: " + error.message); }
+});
+// reCAPTCHA refuses to render twice in one element, so every attempt gets a brand-new container.
+function freshRecaptchaContainer(id) {
+  const old = document.getElementById(id); if (!old) return;
+  const fresh = document.createElement("div"); fresh.id = id; old.replaceWith(fresh);
 }
 function initials(name="H") { return name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase(); }
 
@@ -209,6 +239,7 @@ document.querySelectorAll("[data-auth-method]").forEach(button=>button.addEventL
 }));
 $("switch-mode").addEventListener("click", () => {
   registerMode = !registerMode;
+  $("forgot-password").classList.toggle("hidden", registerMode);
   $("auth-subtitle").textContent = registerMode ? "A few details and you're ready to connect." : "Pick up right where your conversations left off.";
   $("name-field").classList.toggle("hidden", !registerMode);
   $("auth-name").required = registerMode;
@@ -227,7 +258,7 @@ $("send-otp-btn").addEventListener("click", async()=>{
   if(phone.length<8 || phone.length>16) return toast("Enter a valid international phone number.");
   const btn=$("send-otp-btn"); btn.disabled=true;
   try {
-    if(!recaptchaVerifier) recaptchaVerifier=new RecaptchaVerifier(auth,"recaptcha-container",{size:"invisible",callback:()=>{}});
+    if(!recaptchaVerifier) { freshRecaptchaContainer("recaptcha-container"); recaptchaVerifier=new RecaptchaVerifier(auth,"recaptcha-container",{size:"invisible",callback:()=>{}}); }
     pendingPhoneNumber=phone;
     phoneConfirmation=await signInWithPhoneNumber(auth,phone,recaptchaVerifier);
     $("otp-field").classList.remove("hidden"); $("auth-phone").readOnly=true;
@@ -334,7 +365,7 @@ onAuthStateChanged(auth, async (user) => {
   $("mobile-profile").textContent = initials(name);
   const userRef = doc(db, "users", user.uid);
   const userSnap = await getDoc(userRef);
-  if (!userSnap.exists()) await setDoc(userRef, { uid:user.uid, displayName:name, email:user.email, photoURL:"", createdAt:serverTimestamp(), lastSeen:serverTimestamp() });
+  if (!userSnap.exists()) await setDoc(userRef, { uid:user.uid, displayName:name, email:user.email, photoURL:user.photoURL||"", createdAt:serverTimestamp(), lastSeen:serverTimestamp() });
   currentProfile = userSnap.data() || {};
   setCachedPhoto(user.uid, currentProfile.photoURL); paintSelfAvatars();
   loadConversations();
@@ -387,6 +418,7 @@ $("profile-send-otp").addEventListener("click", async () => {
   if (!/^\+[1-9]\d{7,14}$/.test(phone)) return toast("Enter a valid international phone number.");
   try {
     if (profilePhoneVerifier) { try { profilePhoneVerifier.clear(); } catch {} profilePhoneVerifier = null; }
+    freshRecaptchaContainer("profile-phone-recaptcha");
     profilePhoneVerifier = new RecaptchaVerifier(auth, "profile-phone-recaptcha", { size: "invisible" });
     const provider = new PhoneAuthProvider(auth);
     profilePendingPhone = phone;
