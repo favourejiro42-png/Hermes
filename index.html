@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#061b10">
+  <meta name="theme-color" content="#060b0a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Hermes">
@@ -15,7 +15,7 @@
   <title>Hermes | Stay connected</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
   <script>window.OneSignalDeferred = window.OneSignalDeferred || [];</script>
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
@@ -118,7 +118,9 @@
   <dialog id="profile-dialog" class="modal profile-modal">
     <div class="profile-modal-top"><button id="profile-close-btn" class="icon-btn" type="button" aria-label="Close profile">‹</button><span>Profile</span><span class="profile-top-spacer"></span></div>
     <div class="profile-modal-body">
-      <div class="profile-large-avatar" id="profile-large-avatar">H</div>
+      <div class="profile-photo-wrap"><div class="profile-large-avatar" id="profile-large-avatar">H</div><button id="profile-photo-btn" class="profile-photo-edit" type="button" aria-label="Change profile photo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h3L8.600 5h6.800L17 7.500h3V19H4z"/><circle cx="12" cy="13" r="3.500"/></svg></button></div>
+      <input id="profile-photo-input" type="file" accept="image/*" hidden>
+      <button id="profile-photo-remove" class="link-btn hidden" type="button">Remove photo</button>
       <div class="eyebrow">YOUR HERMES IDENTITY</div>
       <h2>Make it yours.</h2>
       <p class="profile-email" id="profile-email-display"></p>

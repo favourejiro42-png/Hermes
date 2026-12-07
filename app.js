@@ -41,6 +41,10 @@ const ICONS = {
   flip: '<path d="M20 11a8 8 0 0 0-14-4.500L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4.500L20 15"/><path d="M20 20v-5h-5"/>',
   reply: '<path d="M10 7 4.500 12 10 17"/><path d="M5 12h8.500a6 6 0 0 1 6 6v1"/>',
   heart: '<path d="M12 20s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.500a4.300 4.300 0 0 1 7.500 2.300C19.500 15.400 12 20 12 20Z"/>',
+  updates: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="5.500"/><path d="M12 3.500v3"/>',
+  people: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.300"/><path d="M3.500 19c.4-3.200 2.300-5 5.500-5s5.100 1.800 5.500 5M14.500 14.500c3.400-.8 5.700.8 6 3.500"/>',
+  pencil: '<path d="M4 20h4L19 9a2.800 2.800 0 0 0-4-4L4 16z"/><path d="m13.500 6.500 4 4"/>',
+  copy: '<rect x="8.500" y="8.500" width="11" height="11" rx="2.500"/><path d="M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
   "call-in": '<path d="M16 3.500v5h5M21 3.500l-6 6"/><path d="M7 3.800 10 7l-2 2.300a14 14 0 0 0 6.700 6.700l2.300-2 3.200 3c.5.5.5 1.300 0 1.800l-1.400 1.400c-.8.800-2 1.100-3.100.8C9.800 19.300 4.700 14.200 3 8.300c-.3-1.100 0-2.300.8-3.100l1.400-1.400c.5-.5 1.300-.5 1.800 0Z"/>',
   "call-out": '<path d="M16 8.500v-5h5M21 3.500l-6 6"/><path d="M7 3.800 10 7l-2 2.300a14 14 0 0 0 6.700 6.700l2.300-2 3.200 3c.5.5.5 1.300 0 1.800l-1.400 1.400c-.8.800-2 1.100-3.100.8C9.800 19.300 4.700 14.200 3 8.300c-.3-1.100 0-2.300.8-3.100l1.400-1.400c.5-.5 1.300-.5 1.800 0Z"/>'
 };
@@ -266,6 +270,58 @@ $("auth-form").addEventListener("submit", async (event) => {
   } finally { $("auth-submit").disabled = false; }
 });
 
+// ---- Profile pictures ----
+const photoPromises = new Map();
+function setCachedPhoto(uid, url) { if (uid) photoPromises.set(uid, Promise.resolve(url || "")); }
+function getUserPhoto(uid) {
+  if (!uid) return Promise.resolve("");
+  if (!photoPromises.has(uid)) photoPromises.set(uid, getDoc(doc(db, "users", uid)).then(s => (s.exists() ? (s.data().photoURL || "") : "")).catch(() => ""));
+  return photoPromises.get(uid);
+}
+function paintAvatar(node, name, uid) {
+  if (!node) return;
+  node.textContent = initials(name); node.classList.remove("has-photo"); node.style.backgroundImage = ""; node.dataset.uid = uid || "";
+  getUserPhoto(uid).then(url => {
+    if (url && node.dataset.uid === (uid || "")) { node.style.backgroundImage = `url("${url.replace(/"/g, "%22")}")`; node.classList.add("has-photo"); node.textContent = ""; }
+  });
+}
+function paintSelfAvatars() {
+  const name = currentProfile.displayName || currentUser?.displayName || "Hermes member";
+  ["side-avatar", "mobile-profile", "profile-large-avatar"].forEach(id => paintAvatar($(id), name, currentUser?.uid));
+  $("profile-photo-remove")?.classList.toggle("hidden", !currentProfile.photoURL);
+}
+async function squareJpeg(file, size) {
+  let source, w, h;
+  if (window.createImageBitmap) { try { source = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { source = null; } }
+  if (!source) {
+    source = await new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => reject(new Error("That image could not be read.")); img.src = URL.createObjectURL(file); });
+  }
+  w = source.width; h = source.height;
+  const side = Math.min(w, h), canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
+  canvas.getContext("2d").drawImage(source, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+  return new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("Could not process the image.")), "image/jpeg", 0.86));
+}
+async function saveProfilePhoto(url) {
+  await setDoc(doc(db, "users", currentUser.uid), { photoURL: url, updatedAt: serverTimestamp() }, { merge: true });
+  try { await updateProfile(currentUser, { photoURL: url || null }); } catch {}
+  currentProfile = { ...currentProfile, photoURL: url };
+  setCachedPhoto(currentUser.uid, url); paintSelfAvatars();
+}
+$("profile-photo-btn").addEventListener("click", () => $("profile-photo-input").click());
+$("profile-photo-input").addEventListener("change", async event => {
+  const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
+  if (!file.type.startsWith("image/")) return toast("Please choose a photo.");
+  try {
+    toast("Updating your photo…");
+    const blob = await squareJpeg(file, 360);
+    const url = await uploadMedia(`avatars/${currentUser.uid}/${Date.now()}.jpg`, blob, "image/jpeg");
+    await saveProfilePhoto(url); toast("Profile photo updated.");
+  } catch (error) { toast("Photo not updated: " + uploadErrorMessage(error)); }
+});
+$("profile-photo-remove").addEventListener("click", async () => {
+  try { await saveProfilePhoto(""); toast("Profile photo removed."); } catch (error) { toast("Could not remove photo: " + error.message); }
+});
+
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
   $("auth-screen").classList.toggle("hidden", !!user);
@@ -280,6 +336,7 @@ onAuthStateChanged(auth, async (user) => {
   const userSnap = await getDoc(userRef);
   if (!userSnap.exists()) await setDoc(userRef, { uid:user.uid, displayName:name, email:user.email, photoURL:"", createdAt:serverTimestamp(), lastSeen:serverTimestamp() });
   currentProfile = userSnap.data() || {};
+  setCachedPhoto(user.uid, currentProfile.photoURL); paintSelfAvatars();
   loadConversations();
   watchIncomingCalls();
 });
@@ -308,6 +365,7 @@ async function editProfile() {
   $("profile-phone-description").textContent = linkedPhone ? `Linked number: ${linkedPhone}` : "Add and verify a phone number so friends can find you on Hermes.";
   $("profile-phone-input").value = ""; $("profile-phone-otp").value = "";
   $("profile-phone-verify").classList.add("hidden"); profilePhoneVerificationId = null; profilePendingPhone = "";
+  paintSelfAvatars();
   $("profile-dialog").showModal();
 }
 // Link a phone number to an existing email account without creating a second account.
@@ -373,7 +431,7 @@ $("profile-save-btn").addEventListener("click", async (event) => {
     await updateProfile(currentUser, { displayName:name });
     await setDoc(doc(db,"users",currentUser.uid), { displayName:name, about, updatedAt:serverTimestamp() }, {merge:true});
     currentProfile = {...currentProfile, displayName:name, about};
-    $("side-name").textContent = name; $("side-avatar").textContent = initials(name); $("mobile-profile").textContent = initials(name);
+    $("side-name").textContent = name; currentProfile.displayName = name; paintSelfAvatars();
     $("profile-dialog").close(); toast("Profile updated.");
   } catch(e) { toast("Profile update failed: " + e.message); }
 });
@@ -406,6 +464,7 @@ function renderConversations() {
     row.className = "chat-row" + (activeChat?.id === c.id ? " selected" : "");
     row.innerHTML = `<div class="avatar">${initials(name)}</div><div class="row-copy"><strong></strong><small></small></div>`;
     row.querySelector("strong").textContent = name;
+    paintAvatar(row.querySelector(".avatar"), name, c.isGroup ? null : other);
     row.querySelector("small").textContent = c.lastMessage || "Start the conversation";
     row.addEventListener("click", () => openChat(c));
     list.appendChild(row);
@@ -418,7 +477,7 @@ function chatTitle(chat) {
   return chat.isGroup ? (chat.name || "Group chat") : (chat.memberNames?.[other] || "Hermes contact");
 }
 function closeChat() {
-  cancelRecording();
+  cancelRecording(); selectedIds.clear(); window.hermesEdit = null;
   stopAllVoice();
   if (stopMessages) { stopMessages(); stopMessages = null; }
   activeChat = null;
@@ -430,21 +489,32 @@ function closeChat() {
 function openChat(chat) {
   cancelRecording();
   stopAllVoice();
+  selectedIds.clear(); window.hermesEdit = null;
   activeChat = chat;
   window.hermesReply = null;
+  loadHidden();
+  const otherId = chat.isGroup ? null : chat.members.find(id => id !== currentUser.uid);
   $("chats-view").classList.add("chat-open");
   document.body.classList.add("chat-open");
   const name = chatTitle(chat);
   $("chat-panel").innerHTML = `
     <header class="chat-header">
       <button id="back-chats" class="hdr-btn mobile-back" type="button" aria-label="Back to chats">${svg("back")}</button>
-      <div class="avatar">${initials(name)}</div>
+      <div class="avatar" id="chat-avatar">${initials(name)}</div>
       <div class="profile-copy"><strong id="chat-contact"></strong><small>${chat.isGroup ? "Group chat" : "Hermes member"}</small></div>
       <div class="call-actions">
         <button id="voice-call-btn" class="hdr-btn" type="button" title="Voice call" aria-label="Voice call">${svg("phone")}</button>
         <button id="video-call-btn" class="hdr-btn" type="button" title="Video call" aria-label="Video call">${svg("video")}</button>
       </div>
     </header>
+    <div id="selection-bar" class="selection-bar">
+      <button id="sel-close" class="hdr-btn" type="button" aria-label="Cancel selection">${svg("x")}</button>
+      <strong id="sel-count">0 selected</strong><span class="sel-spacer"></span>
+      <button id="sel-reply" class="hdr-btn" type="button" aria-label="Reply">${svg("reply")}</button>
+      <button id="sel-edit" class="hdr-btn" type="button" aria-label="Edit message">${svg("pencil")}</button>
+      <button id="sel-copy" class="hdr-btn" type="button" aria-label="Copy text">${svg("copy")}</button>
+      <button id="sel-delete" class="hdr-btn danger" type="button" aria-label="Delete">${svg("trash")}</button>
+    </div>
     <div id="messages" class="messages-area"></div>
     <div id="reply-banner" class="reply-banner hidden"></div>
     <div id="attachment-sheet" class="attachment-sheet hidden">
@@ -467,6 +537,12 @@ function openChat(chat) {
       <button type="submit" id="send-btn" class="round-btn send hidden" aria-label="Send message">${svg("send")}</button>
     </form>`;
   $("chat-contact").textContent = name;
+  paintAvatar($("chat-avatar"), name, otherId);
+  $("sel-close").onclick = clearSelection;
+  $("sel-delete").onclick = deleteSelected;
+  $("sel-edit").onclick = () => { const n = selectedNodes()[0]; if (!n) return; startEdit(n.dataset.id, n._m.text); clearSelection(); };
+  $("sel-copy").onclick = async () => { const text = selectedNodes().map(n => n._m.text).join("\n"); try { await navigator.clipboard.writeText(text); toast("Copied."); } catch { toast("Could not copy."); } clearSelection(); };
+  $("sel-reply").onclick = () => { const n = selectedNodes()[0]; const m = n?._m; if (!m) return; window.hermesReply = { id: n.dataset.id, text: (m.text || m.fileName || (m.voiceUrl ? "Voice note" : "Attachment")).slice(0, 90) }; window.hermesEdit = null; clearSelection(); refreshBanner(); $("message-input").focus(); };
   $("back-chats").addEventListener("click", closeChat);
   $("voice-call-btn").addEventListener("click", () => startCall(chat, "audio"));
   $("video-call-btn").addEventListener("click", () => startCall(chat, "video"));
@@ -484,7 +560,7 @@ function openChat(chat) {
   }));
   $("voice-message-btn").addEventListener("click", () => { if (rec) stopRecording(); else startRecording(); });
   $("rec-cancel").addEventListener("click", () => { cancelRecording(); toast("Voice note discarded."); });
-  $("reply-banner").onclick = () => { window.hermesReply = null; $("reply-banner").classList.add("hidden"); };
+  $("reply-banner").onclick = () => { window.hermesReply = null; if (window.hermesEdit) { window.hermesEdit = null; $("message-input").value = ""; syncComposerButtons(); } refreshBanner(); };
   renderConversations();
   if (stopMessages) stopMessages();
   const area = $("messages");
@@ -502,7 +578,7 @@ function openChat(chat) {
       if (change.type === "removed") { existing?.remove(); return; }
       const m = change.doc.data({ serverTimestamps: "estimate" });
       if (change.type === "added") {
-        if (existing) return;
+        if (existing || hiddenIds.has(id)) return;
         const node = buildMessage(id, m);
         area.insertBefore(node, area.children[change.newIndex] || null);
         if (m.senderId === currentUser.uid) ownNew = true;
@@ -545,51 +621,169 @@ function buildFileBlock(m) {
   return frag;
 }
 function reactionCount(m) { return Object.keys(m.reactions || {}).length; }
+function fmtDuration(seconds) {
+  const s = Math.max(0, Math.round(seconds || 0));
+  if (s < 60) return `${s} sec`;
+  const minutes = Math.floor(s / 60), rest = s % 60;
+  return rest ? `${minutes} min ${rest} sec` : `${minutes} min`;
+}
+function callMessageText(m, mine) {
+  const kind = m.callMode === "video" ? "Video call" : "Voice call";
+  if (m.callStatus === "completed") return { title: kind, sub: m.callDuration ? fmtDuration(m.callDuration) : "Connected", bad: false };
+  if (m.callStatus === "no-answer") return mine ? { title: kind, sub: "No answer", bad: false } : { title: "Missed " + kind.toLowerCase(), sub: "Tap to call back", bad: true };
+  if (m.callStatus === "declined") return { title: kind, sub: mine ? "Declined" : "You declined", bad: false };
+  return { title: kind, sub: "Couldn't connect", bad: !mine };
+}
 function buildMessage(id, m) {
   const mine = m.senderId === currentUser.uid;
-  const wrap = el("div", "message " + (mine ? "mine" : "theirs")); wrap.dataset.id = id;
-  if (m.replyText) wrap.append(el("small", "reply-quote", "↪ " + m.replyText));
-  const body = el("div", "message-bubble");
-  if (m.text) body.append(el("div", "message-text", m.text));
-  if (m.voiceUrl) body.append(buildVoicePlayer(m));
-  if (m.fileUrl) body.append(buildFileBlock(m));
-  if (!m.text && !m.voiceUrl && !m.fileUrl) body.textContent = "";
+  const wrap = el("div", "message " + (mine ? "mine" : "theirs")); wrap.dataset.id = id; wrap._m = m;
   const meta = el("div", "message-meta");
   const time = el("small", "message-time", messageTime(m));
-  const reactions = el("button", "reaction-chip"); reactions.type = "button";
-  const actions = el("div", "message-actions");
-  const replyBtn = el("button", "msg-act"); replyBtn.type = "button"; replyBtn.title = "Reply"; replyBtn.setAttribute("aria-label", "Reply"); replyBtn.innerHTML = svg("reply");
-  replyBtn.onclick = () => {
-    window.hermesReply = { id, text: (m.text || m.fileName || (m.voiceUrl ? "Voice note" : "Attachment")).slice(0, 90) };
-    $("reply-banner").textContent = "Replying to: " + window.hermesReply.text + "  ×"; $("reply-banner").classList.remove("hidden"); $("message-input")?.focus();
-  };
-  const reactBtn = el("button", "msg-act react"); reactBtn.type = "button"; reactBtn.title = "React"; reactBtn.setAttribute("aria-label", "React with a heart"); reactBtn.innerHTML = svg("heart");
-  const toggleReaction = async () => {
-    try {
-      const mineReacted = !!(wrap._reactions || {})[currentUser.uid];
-      await updateDoc(doc(db, "conversations", activeChat.id, "messages", id), { [`reactions.${currentUser.uid}`]: mineReacted ? deleteField() : "❤️" });
-    } catch (e) { toast("Reaction failed: " + (e.code === "permission-denied" ? "publish the updated firestore.rules." : e.message)); }
-  };
-  reactBtn.onclick = toggleReaction; reactions.onclick = toggleReaction;
-  actions.append(replyBtn, reactBtn);
-  meta.append(time, actions);
-  wrap.append(body, reactions, meta);
-  wrap._time = time; wrap._chip = reactions; wrap._react = reactBtn;
+  wrap._time = time;
+  if (m.deleted) {
+    wrap.classList.add("deleted"); wrap._isDeleted = true;
+    const body = el("div", "message-bubble"); body.append(el("em", "deleted-text", "This message was deleted"));
+    meta.append(time); wrap.append(body, meta);
+  } else if (m.type === "call") {
+    wrap.classList.add("call-msg");
+    const t = callMessageText(m, mine);
+    const bubble = el("div", "call-bubble");
+    const ico = el("span", "call-ico" + (t.bad ? " bad" : "")); ico.innerHTML = svg(m.callMode === "video" ? "video" : (mine ? "call-out" : "call-in"));
+    const copy = el("div", "call-copy"); copy.append(el("strong", "", t.title), el("span", "", t.sub));
+    bubble.append(ico, copy); meta.append(time); wrap.append(bubble, meta);
+    if (!mine && t.bad) { // missed call: tap to call back
+      bubble.classList.add("tappable");
+      bubble.addEventListener("click", () => { if (!selectedIds.size && activeChat) startCall(activeChat, m.callMode === "video" ? "video" : "audio"); });
+    }
+  } else {
+    if (m.replyText) wrap.append(el("small", "reply-quote", "↪ " + m.replyText));
+    const body = el("div", "message-bubble");
+    if (m.text) { wrap._textEl = el("div", "message-text", m.text); body.append(wrap._textEl); }
+    if (m.voiceUrl) body.append(buildVoicePlayer(m));
+    if (m.fileUrl) body.append(buildFileBlock(m));
+    const reactions = el("button", "reaction-chip"); reactions.type = "button";
+    const actions = el("div", "message-actions");
+    const replyBtn = el("button", "msg-act"); replyBtn.type = "button"; replyBtn.title = "Reply"; replyBtn.setAttribute("aria-label", "Reply"); replyBtn.innerHTML = svg("reply");
+    replyBtn.onclick = () => { window.hermesReply = { id, text: (wrap._m.text || wrap._m.fileName || (wrap._m.voiceUrl ? "Voice note" : "Attachment")).slice(0, 90) }; window.hermesEdit = null; refreshBanner(); $("message-input")?.focus(); };
+    const reactBtn = el("button", "msg-act react"); reactBtn.type = "button"; reactBtn.title = "React"; reactBtn.setAttribute("aria-label", "React with a heart"); reactBtn.innerHTML = svg("heart");
+    const toggleReaction = async () => {
+      try {
+        const mineReacted = !!(wrap._reactions || {})[currentUser.uid];
+        await updateDoc(doc(db, "conversations", activeChat.id, "messages", id), { [`reactions.${currentUser.uid}`]: mineReacted ? deleteField() : "❤️" });
+      } catch (e) { toast("Reaction failed: " + (e.code === "permission-denied" ? "publish the updated firestore.rules." : e.message)); }
+    };
+    reactBtn.onclick = toggleReaction; reactions.onclick = toggleReaction;
+    actions.append(replyBtn, reactBtn); meta.append(time, actions);
+    wrap.append(body, reactions, meta);
+    wrap._chip = reactions; wrap._react = reactBtn;
+  }
+  attachSelectionHandlers(wrap);
   updateMessageNode(wrap, m);
   return wrap;
 }
 function updateMessageNode(node, m) {
-  node._reactions = m.reactions || {};
-  if (node._time) node._time.textContent = messageTime(m);
+  node._m = m; node._reactions = m.reactions || {};
+  if (m.deleted && !node._isDeleted) {
+    node._isDeleted = true; node.classList.add("deleted"); node.classList.remove("call-msg");
+    node.querySelectorAll(".reply-quote,.message-bubble,.call-bubble,.reaction-chip,.message-actions").forEach(n => n.remove());
+    const body = el("div", "message-bubble"); body.append(el("em", "deleted-text", "This message was deleted"));
+    node.insertBefore(body, node.firstChild); node._chip = null; node._react = null; node._textEl = null;
+  } else if (node._textEl && typeof m.text === "string" && node._textEl.textContent !== m.text) node._textEl.textContent = m.text;
+  if (node._time) node._time.textContent = (m.edited && !m.deleted ? "edited · " : "") + messageTime(m);
   const count = reactionCount(m);
   if (node._chip) { node._chip.textContent = count ? `❤️ ${count > 1 ? count : ""}`.trim() : ""; node._chip.classList.toggle("hidden", !count); }
   node._react?.classList.toggle("on", !!node._reactions[currentUser?.uid]);
+}
+
+// ---- Selecting, deleting and editing messages ----
+let selectedIds = new Set(), hiddenIds = new Set();
+const hiddenKey = () => `hermes:hidden:${currentUser?.uid}:${activeChat?.id}`;
+function loadHidden() { try { hiddenIds = new Set(JSON.parse(localStorage.getItem(hiddenKey()) || "[]")); } catch { hiddenIds = new Set(); } }
+function saveHidden() { try { localStorage.setItem(hiddenKey(), JSON.stringify([...hiddenIds].slice(-500))); } catch {} }
+const messageNode = id => $("messages")?.querySelector(`[data-id="${CSS.escape(id)}"]`);
+function selectedNodes() { return [...selectedIds].map(messageNode).filter(Boolean); }
+function toggleSelect(node) {
+  if (!node) return;
+  const id = node.dataset.id;
+  if (selectedIds.has(id)) { selectedIds.delete(id); node.classList.remove("selected"); } else { selectedIds.add(id); node.classList.add("selected"); }
+  updateSelectionUi();
+}
+function clearSelection() { selectedIds.forEach(id => messageNode(id)?.classList.remove("selected")); selectedIds.clear(); updateSelectionUi(); }
+function updateSelectionUi() {
+  const panel = $("chat-panel"); if (!panel) return;
+  const nodes = selectedNodes(), n = nodes.length;
+  panel.classList.toggle("selecting", n > 0);
+  if (!$("sel-count")) return;
+  $("sel-count").textContent = `${n} selected`;
+  const one = n === 1 ? nodes[0] : null, m = one?._m;
+  $("sel-edit").classList.toggle("hidden", !(one && m.senderId === currentUser.uid && m.text && !m.deleted && !m.voiceUrl && !m.fileUrl && m.type !== "call"));
+  $("sel-reply").classList.toggle("hidden", !(one && m.type !== "call" && !m.deleted));
+  $("sel-copy").classList.toggle("hidden", !(n > 0 && nodes.every(x => x._m?.text && !x._m.deleted)));
+}
+function attachSelectionHandlers(wrap) {
+  let timer = null, fired = false, x0 = 0, y0 = 0;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  wrap.addEventListener("pointerdown", e => { if (e.button > 0) return; fired = false; x0 = e.clientX; y0 = e.clientY; cancel(); timer = setTimeout(() => { fired = true; navigator.vibrate?.(15); toggleSelect(wrap); }, 450); });
+  wrap.addEventListener("pointermove", e => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(t => wrap.addEventListener(t, cancel));
+  wrap.addEventListener("click", e => {
+    if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); return; }
+    if (selectedIds.size) { e.preventDefault(); e.stopPropagation(); toggleSelect(wrap); }
+  }, true);
+  wrap.addEventListener("contextmenu", e => { e.preventDefault(); if (!fired) toggleSelect(wrap); });
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && selectedIds.size) clearSelection(); });
+function refreshBanner() {
+  const banner = $("reply-banner"); if (!banner) return;
+  if (window.hermesEdit) { banner.textContent = "Editing message  ×"; banner.classList.remove("hidden"); banner.classList.add("editing"); }
+  else if (window.hermesReply) { banner.textContent = "Replying to: " + window.hermesReply.text + "  ×"; banner.classList.remove("hidden", "editing"); }
+  else { banner.classList.add("hidden"); banner.classList.remove("editing"); }
+}
+function startEdit(id, text) {
+  window.hermesEdit = { id }; window.hermesReply = null;
+  const input = $("message-input"); input.value = text; syncComposerButtons(); refreshBanner(); input.focus();
+}
+function askConfirm(title, body, okLabel = "OK") {
+  return new Promise(resolve => {
+    const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card");
+    card.innerHTML = `<h3></h3><p></p><div class="confirm-actions"><button type="button" class="confirm-cancel">Cancel</button><button type="button" class="confirm-ok"></button></div>`;
+    card.querySelector("h3").textContent = title; card.querySelector("p").textContent = body; card.querySelector(".confirm-ok").textContent = okLabel;
+    const done = value => { overlay.remove(); resolve(value); };
+    card.querySelector(".confirm-cancel").onclick = () => done(false); card.querySelector(".confirm-ok").onclick = () => done(true);
+    overlay.addEventListener("click", e => { if (e.target === overlay) done(false); });
+    overlay.append(card); document.body.append(overlay);
+  });
+}
+async function deleteSelected() {
+  const nodes = selectedNodes(); if (!nodes.length || !activeChat) return;
+  const mine = nodes.filter(n => n._m?.senderId === currentUser.uid), others = nodes.filter(n => n._m?.senderId !== currentUser.uid);
+  const parts = [];
+  if (mine.length) parts.push(mine.length === 1 ? "Your message will be deleted for everyone." : `${mine.length} of your messages will be deleted for everyone.`);
+  if (others.length) parts.push(others.length === 1 ? "One message from someone else will be removed from this device only." : `${others.length} messages from others will be removed from this device only.`);
+  const ok = await askConfirm(`Delete ${nodes.length} message${nodes.length > 1 ? "s" : ""}?`, parts.join(" "), "Delete");
+  if (!ok) return;
+  const chatId = activeChat.id;
+  clearSelection();
+  others.forEach(n => { hiddenIds.add(n.dataset.id); n.remove(); });
+  if (others.length) saveHidden();
+  await Promise.all(mine.map(n => updateDoc(doc(db, "conversations", chatId, "messages", n.dataset.id), {
+    deleted: true, text: "", voiceUrl: deleteField(), fileUrl: deleteField(), fileName: deleteField(), fileType: deleteField(),
+    replyText: deleteField(), replyTo: deleteField(), reactions: deleteField(), deletedAt: serverTimestamp()
+  }).catch(e => toast("Could not delete a message: " + e.message))));
 }
 async function sendMessage(event) {
   event.preventDefault();
   if (rec) { stopRecording(); return; }
   const input = $("message-input"), text = input.value.trim();
   if (!text || !activeChat) return;
+  if (window.hermesEdit) {
+    const editId = window.hermesEdit.id;
+    try {
+      await updateDoc(doc(db, "conversations", activeChat.id, "messages", editId), { text, edited: true, editedAt: serverTimestamp() });
+      window.hermesEdit = null; input.value = ""; syncComposerButtons(); refreshBanner();
+    } catch (error) { toast("Could not edit the message: " + error.message); }
+    return;
+  }
   const chat = activeChat;
   input.value = ""; syncComposerButtons();
   const reply = window.hermesReply;
@@ -597,7 +791,7 @@ async function sendMessage(event) {
     const messageRef = await addDoc(collection(db, "conversations", chat.id, "messages"), {
       text, senderId: currentUser.uid, createdAt: serverTimestamp(), ...(reply ? { replyTo: reply.id, replyText: reply.text } : {})
     });
-    window.hermesReply = null; $("reply-banner")?.classList.add("hidden");
+    window.hermesReply = null; refreshBanner();
     await setDoc(doc(db, "conversations", chat.id), { lastMessage: text, updatedAt: serverTimestamp() }, { merge: true });
     requestServerNotification("message", { conversationId: chat.id, messageId: messageRef.id });
   } catch (error) { toast("Message not sent: " + error.message); if (activeChat?.id === chat.id && input) { input.value = text; syncComposerButtons(); } }
@@ -650,7 +844,7 @@ function buildVoicePlayer(m) {
 }
 
 // ===================== Voice & video calling =====================
-let callOutcomeHint = null, ringTimer = null, ringTone = null, audioCtx = null, wakeLock = null;
+let callChatId = null, callOutcomeHint = null, ringTimer = null, ringTone = null, audioCtx = null, wakeLock = null;
 let remoteStream = null, answerApplied = false, callEnding = false, callStarting = false, callReconnecting = false;
 let cameraFacing = "user", callPeerName = "", incomingDismissTimer = null, localHasVideo = false;
 
@@ -692,14 +886,14 @@ function setCallState(state) {
   const endLabel = overlay.querySelector(".end-label"); if (endLabel) endLabel.textContent = state === "incoming" ? "Decline" : "End";
   overlay.classList.toggle("ringing", state === "incoming" || state === "outgoing");
 }
-function showCall(name, mode, status, state) {
+function showCall(name, mode, status, state, uid) {
   const overlay = $("call-overlay");
   callPeerName = name;
   overlay.classList.remove("hidden", "has-remote-video", "local-on", "connected");
   overlay.classList.toggle("mode-video", mode === "video");
   overlay.classList.toggle("mode-audio", mode !== "video");
   $("call-name").textContent = name;
-  $("call-avatar").textContent = initials(name);
+  paintAvatar($("call-avatar"), name, uid);
   $("call-kind").textContent = mode === "video" ? "Hermes video call" : "Hermes voice call";
   setCallStatus(status); setCallState(state); $("call-detail").textContent = "";
   setIcon($("mute-call").querySelector(".ico-slot"), "mic");
@@ -843,7 +1037,7 @@ async function startCall(chat, mode) {
   callStarting = true; prepareAudioContext(); // must happen inside the tap
   try {
     resetCallState(); callMode = mode; callRole = "caller";
-    showCall(name, mode, "Starting…", "outgoing");
+    showCall(name, mode, "Starting…", "outgoing", other); callChatId = chat.id;
     const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(mode)]);
     localStream = media.stream; callMode = media.mode;
     $("call-overlay").classList.toggle("mode-video", callMode === "video");
@@ -891,7 +1085,7 @@ async function acceptIncomingCall(callRef, data) {
   try {
     activeCallRef = callRef; callRole = "callee"; callMode = data.mode || "audio"; callConnected = false; incomingCallSnapshot = null;
     answerApplied = false; callEnding = false; callSeconds = 0;
-    showCall(data.callerName || "Hermes contact", callMode, "Connecting…", "active");
+    showCall(data.callerName || "Hermes contact", callMode, "Connecting…", "active", data.callerId); callChatId = data.conversationId || null;
     const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(callMode)]);
     localStream = media.stream;
     $("local-video").srcObject = localStream; $("local-video").play?.().catch(() => {});
@@ -914,7 +1108,7 @@ async function acceptIncomingCall(callRef, data) {
 }
 async function finishCall(updateRemote = true, outcome) {
   if (callEnding) return; callEnding = true;
-  const wasConnected = callConnected, ref = activeCallRef, role = callRole, mode = callMode, seconds = callSeconds, peerName = callPeerName;
+  const chatId = callChatId, wasConnected = callConnected, ref = activeCallRef, role = callRole, mode = callMode, seconds = callSeconds, peerName = callPeerName;
   clearInterval(callClock); clearTimeout(ringTimer); clearTimeout(incomingDismissTimer); stopRing(); releaseScreen();
   callClock = null; ringTimer = null; callConnected = false; stopCallListeners();
   const hide = () => { $("call-overlay").classList.add("hidden"); $("call-overlay").classList.remove("has-remote-video", "local-on", "connected", "ringing"); };
@@ -923,13 +1117,20 @@ async function finishCall(updateRemote = true, outcome) {
   remoteStream = null;
   $("remote-video").srcObject = null; $("remote-audio").srcObject = null; $("local-video").srcObject = null;
   hide();
-  activeCallRef = null; callRole = null; incomingCallSnapshot = null; callSeconds = 0; callStarting = false;
+  activeCallRef = null; callRole = null; callChatId = null; incomingCallSnapshot = null; callSeconds = 0; callStarting = false;
   if (ref) {
     if (updateRemote) { try { await updateDoc(ref, { status: "ended", endedAt: serverTimestamp() }); } catch {} }
     if (currentUser) {
       const status = outcome || (wasConnected ? "completed" : (role === "caller" ? "no-answer" : "missed"));
       try { await addDoc(collection(db, "users", currentUser.uid, "callHistory"), { callId: ref.id, mode, role, status, peerName: peerName || "", createdAt: serverTimestamp(), durationSeconds: wasConnected ? seconds : 0 }); }
       catch (e) { console.warn("Call history", e); }
+      // The caller writes one entry into the chat, like a normal messaging app.
+      if (role === "caller" && chatId) {
+        try {
+          await addDoc(collection(db, "conversations", chatId, "messages"), { type: "call", callMode: mode, callStatus: status, callDuration: wasConnected ? seconds : 0, text: "", senderId: currentUser.uid, createdAt: serverTimestamp() });
+          await setDoc(doc(db, "conversations", chatId), { lastMessage: (mode === "video" ? "Video call" : "Voice call") + (status === "completed" ? "" : status === "no-answer" ? " · No answer" : status === "declined" ? " · Declined" : ""), updatedAt: serverTimestamp() }, { merge: true });
+        } catch (e) { console.warn("Call entry", e); }
+      }
     }
   }
   callEnding = false;
@@ -1005,7 +1206,7 @@ function handleIncomingCallChange(change) {
   if (activeCallRef || callStarting || incomingCallSnapshot) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
   incomingCallSnapshot = { ref: change.doc.ref, data };
   callMode = data.mode || "audio";
-  showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming");
+  showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming", data.callerId);
   prepareAudioContext(); startRing("incoming");
   clearTimeout(incomingDismissTimer);
   incomingDismissTimer = setTimeout(() => { if (incomingCallSnapshot && !activeCallRef) dismissIncoming(); }, 50000);
@@ -1081,25 +1282,47 @@ $("find-contact-btn").addEventListener("click", async () => {
   } catch (error) { $("find-result").textContent = "Could not find account: " + error.message; }
 });
 
-async function showFeatureTab(tab) {
+// ---- Tabs: every tab has its own page, built once and switched instantly ----
+const tabPanes = {};
+function ensureTabPanes() {
+  const card = $("placeholder-view").querySelector(".placeholder-card");
+  if (card.dataset.ready) return;
+  card.dataset.ready = "1"; card.innerHTML = ""; card.classList.add("tab-card");
+  const build = (key, html) => { const pane = el("div", "tab-pane hidden"); pane.dataset.pane = key; pane.innerHTML = html; card.append(pane); tabPanes[key] = pane; };
+  build("updates", `<div class="welcome-symbol">${svg("updates", "ico big")}</div><div class="eyebrow">24-HOUR MOMENTS</div><h2>Updates</h2><p>Share a short update with your Hermes contacts.</p><textarea id="status-text" maxlength="500" placeholder="What would you like to share?"></textarea><button id="post-status" class="primary-btn" type="button">Share update <span>→</span></button><div id="status-feed" class="feature-feed"></div>`);
+  build("communities", `<div class="welcome-symbol">${svg("people", "ico big")}</div><div class="eyebrow">YOUR CIRCLES</div><h2>Communities</h2><p>Create a community space and invite people by their Hermes email.</p><input id="community-name" placeholder="Community name"><textarea id="community-about" placeholder="What is this community about?"></textarea><button id="create-community" class="primary-btn" type="button">Create community <span>→</span></button><div id="community-feed" class="feature-feed"></div>`);
+  build("calls", `<div class="welcome-symbol">${svg("phone", "ico big")}</div><div class="eyebrow">RECENT CONNECTIONS</div><h2>Call history</h2><p>Your recent voice and video calls on this account.</p><div id="call-history-feed" class="feature-feed"></div>`);
+  $("post-status").onclick = async () => {
+    const text = $("status-text").value.trim(); if (!text) return toast("Write something first.");
+    try { await addDoc(collection(db, "statuses"), { uid: currentUser.uid, name: currentUser.displayName || "Hermes member", text, createdAt: serverTimestamp(), expiresAt: new Date(Date.now() + 86400000) }); $("status-text").value = ""; toast("Update shared for 24 hours."); loadStatuses(); }
+    catch (e) { toast("Could not share update: " + e.message); }
+  };
+  $("create-community").onclick = async () => {
+    const name = $("community-name").value.trim(), about = $("community-about").value.trim(); if (!name) return toast("Enter a community name.");
+    try { await addDoc(collection(db, "communities"), { name, about, ownerId: currentUser.uid, members: [currentUser.uid], createdAt: serverTimestamp() }); toast("Community created."); loadCommunities(); }
+    catch (e) { toast("Could not create: " + e.message); }
+  };
+}
+function showFeatureTab(tab) {
+  const titles = { chats: ["YOUR MESSAGES", "Chats"], updates: ["YOUR MOMENTS", "Updates"], communities: ["YOUR PEOPLE", "Communities"], calls: ["STAY IN TOUCH", "Calls"] };
+  const set = (id, text) => { const node = $(id); if (node) node.textContent = text; };
+  set("section-eyebrow", (titles[tab] || titles.chats)[0]); set("section-title", (titles[tab] || titles.chats)[1]);
   $("chats-view").classList.toggle("hidden", tab !== "chats");
   $("placeholder-view").classList.toggle("hidden", tab === "chats");
-  const titles = { chats:["YOUR MESSAGES","Chats","H"], updates:["YOUR MOMENTS","Updates","◉"], communities:["YOUR PEOPLE","Communities","◎"], calls:["STAY IN TOUCH","Calls","⌕"] };
-  $("section-eyebrow").textContent=titles[tab][0]; $("section-title").textContent=titles[tab][1];
-  $("placeholder-title").textContent=titles[tab][1]; $("placeholder-symbol").textContent=titles[tab][2];
-  const card=$("placeholder-view").querySelector(".placeholder-card");
-  if(tab==="updates") {
-    card.innerHTML='<div class="welcome-symbol">◉</div><div class="eyebrow">24-HOUR MOMENTS</div><h2>Updates</h2><p>Share a short update with your Hermes contacts.</p><textarea id="status-text" maxlength="500" placeholder="What would you like to share?"></textarea><button id="post-status" class="primary-btn">Share update →</button><div id="status-feed" class="feature-feed"></div>';
-    $("post-status").onclick=async()=>{const text=$("status-text").value.trim();if(!text)return toast("Write something first.");try{await addDoc(collection(db,"statuses"),{uid:currentUser.uid,name:currentUser.displayName||"Hermes member",text,createdAt:serverTimestamp(),expiresAt:new Date(Date.now()+86400000)});$("status-text").value="";toast("Update shared for 24 hours.");loadStatuses()}catch(e){toast("Could not share update: "+e.message)}};
-    await loadStatuses();
-  } else if(tab==="communities") {
-    card.innerHTML='<div class="welcome-symbol">◎</div><div class="eyebrow">YOUR CIRCLES</div><h2>Communities</h2><p>Create a community space and invite people by their Hermes email.</p><input id="community-name" placeholder="Community name"><textarea id="community-about" placeholder="What is this community about?"></textarea><button id="create-community" class="primary-btn">Create community →</button><div id="community-feed" class="feature-feed"></div>';
-    $("create-community").onclick=async()=>{const name=$("community-name").value.trim(),about=$("community-about").value.trim();if(!name)return toast("Enter a community name.");try{await addDoc(collection(db,"communities"),{name,about,ownerId:currentUser.uid,members:[currentUser.uid],createdAt:serverTimestamp()});toast("Community created.");loadCommunities()}catch(e){toast("Could not create: "+e.message)}};
-    await loadCommunities();
-  } else if(tab==="calls") {
-    card.innerHTML='<div class="welcome-symbol">'+svg("phone","ico big")+'</div><div class="eyebrow">RECENT CONNECTIONS</div><h2>Call history</h2><p>Your recent voice and video calls on this account.</p><div id="call-history-feed" class="feature-feed"></div>';
-    try{const snap=await getDocs(query(collection(db,"users",currentUser.uid,"callHistory"),orderBy("createdAt","desc"),limit(30)));const feed=$("call-history-feed");feed.innerHTML="";snap.forEach(d=>feed.append(callHistoryRow(d.data())));if(!snap.size)feed.textContent="No calls yet."}catch(e){toast("Call history unavailable: "+e.message)}
-  }
+  if (tab === "chats") return;
+  ensureTabPanes();
+  Object.entries(tabPanes).forEach(([key, pane]) => pane.classList.toggle("hidden", key !== tab));
+  $("placeholder-view").scrollTop = 0;
+  // Page is already visible; data refreshes in the background.
+  if (tab === "updates") loadStatuses(); else if (tab === "communities") loadCommunities(); else if (tab === "calls") loadCallHistory();
+}
+async function loadCallHistory() {
+  const feed = $("call-history-feed"); if (!feed || !currentUser) return;
+  try {
+    const snap = await getDocs(query(collection(db, "users", currentUser.uid, "callHistory"), orderBy("createdAt", "desc"), limit(30)));
+    feed.innerHTML = ""; snap.forEach(d => feed.append(callHistoryRow(d.data())));
+    if (!snap.size) feed.textContent = "No calls yet.";
+  } catch (e) { toast("Call history unavailable: " + e.message); }
 }
 async function loadStatuses(){try{const snap=await getDocs(query(collection(db,"statuses"),orderBy("createdAt","desc"),limit(40)));const feed=$("status-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data();if(v.expiresAt?.toDate && v.expiresAt.toDate()<new Date())return;const row=document.createElement("div");row.className="feature-row";row.innerHTML="<strong></strong><p></p>";row.querySelector("strong").textContent=v.name||"Hermes member";row.querySelector("p").textContent=v.text||"";feed.append(row)});if(!feed.children.length)feed.textContent="No recent updates yet."}catch(e){toast("Updates unavailable: "+e.message)}}
 async function loadCommunities(){try{const snap=await getDocs(query(collection(db,"communities"),orderBy("createdAt","desc"),limit(40)));const feed=$("community-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data(),row=document.createElement("div");row.className="feature-row";const title=document.createElement("strong");title.textContent=v.name;const about=document.createElement("p");about.textContent=v.about||"A Hermes community";row.append(title,about);if(!(v.members||[]).includes(currentUser.uid)){const btn=document.createElement("button");btn.textContent="Join";btn.onclick=async()=>{try{await updateDoc(doc(db,"communities",d.id),{members:arrayUnion(currentUser.uid)});toast("Joined community.");loadCommunities()}catch(e){toast(e.message)}};row.append(btn)}else{const joined=document.createElement("small");joined.textContent="Member";row.append(joined)}feed.append(row)});if(!feed.children.length)feed.textContent="No communities yet. Create the first one."}catch(e){toast("Communities unavailable: "+e.message)}}
