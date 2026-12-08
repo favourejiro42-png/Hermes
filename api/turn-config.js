@@ -1,4 +1,6 @@
 const admin = require("firebase-admin");
+// Values pasted into Vercel often carry stray spaces, new lines or quote marks; these break TURN logins (error 400/401).
+const clean = value => String(value || '').trim().replace(/^["']+|["']+$/g, '').trim();
 
 function getAdmin() {
   if (!admin.apps.length) {
@@ -26,7 +28,7 @@ module.exports = async (req, res) => {
 
     // Option A (recommended if Metered is blocked on your network): Cloudflare Realtime TURN, free tier.
     // Needs CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN. Credentials are short-lived and generated per call.
-    const cfKeyId = process.env.CLOUDFLARE_TURN_KEY_ID, cfToken = process.env.CLOUDFLARE_TURN_API_TOKEN;
+    const cfKeyId = clean(process.env.CLOUDFLARE_TURN_KEY_ID), cfToken = clean(process.env.CLOUDFLARE_TURN_API_TOKEN);
     if (cfKeyId && cfToken) {
       try {
         const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(cfKeyId)}/credentials/generate`, {
@@ -49,8 +51,8 @@ module.exports = async (req, res) => {
     }
 
     // Preferred: ask Metered for the exact server list for YOUR app (hostname differs per account).
-    const meteredDomain = (process.env.METERED_DOMAIN || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    const meteredKey = process.env.METERED_API_KEY;
+    const meteredDomain = (clean(process.env.METERED_DOMAIN) || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    const meteredKey = clean(process.env.METERED_API_KEY);
     if (meteredDomain && meteredKey) {
       try {
         const response = await fetch(`https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`);
@@ -62,14 +64,14 @@ module.exports = async (req, res) => {
       } catch (error) { console.error("Metered credentials API failed:", error.message); }
     }
     // Fallback: static credentials. TURN_HOST lets you use the hostname shown in your Metered dashboard.
-    const host = (process.env.TURN_HOST || "global.relay.metered.ca").replace(/^(turns?|stuns?):/, "").replace(/:\d+$/, "");
-    const username = process.env.TURN_USERNAME;
-    const credential = process.env.TURN_CREDENTIAL;
+    const host = (clean(process.env.TURN_HOST) || "global.relay.metered.ca").replace(/^(turns?|stuns?):/, "").replace(/:\d+$/, "");
+    const username = clean(process.env.TURN_USERNAME);
+    const credential = clean(process.env.TURN_CREDENTIAL);
     if (!username || !credential) {
       return res.status(503).json({ error: "TURN credentials are not configured." });
     }
     // Any other provider: set TURN_URLS to a comma-separated list, e.g. "turn:relay.example.com:3478,turns:relay.example.com:443?transport=tcp"
-    const customUrls = (process.env.TURN_URLS || "").split(",").map(u => u.trim()).filter(Boolean);
+    const customUrls = (clean(process.env.TURN_URLS) || "").split(",").map(u => u.trim()).filter(Boolean);
     if (customUrls.length) return res.status(200).json({ iceServers: [{ urls: customUrls, username, credential }] });
     return res.status(200).json({
       iceServers: [
