@@ -72,7 +72,8 @@ async function loadTurnConfiguration() {
   if (turnConfigAt && Date.now() - turnConfigAt < 20 * 60 * 1000) return;
   rtcConfig = STUN_ONLY; relayAvailable = false;
   // Default: Google STUN only (proven on the real phones). The relay is opt-in: USE_RELAY in call-config.js, or /?relay=1 to try it.
-  const wantRelay = USE_RELAY || new URLSearchParams(location.search).get("relay") === "1";
+  // This phone's own saved result from the connection check also turns the relay on (only where it was proven reachable).
+  const wantRelay = USE_RELAY || new URLSearchParams(location.search).get("relay") === "1" || localStorage.getItem("hermes-relay") === "1";
   if (!wantRelay) { turnConfigAt = Date.now(); return; }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000); // never let a slow API block the call
@@ -83,7 +84,7 @@ async function loadTurnConfiguration() {
     if (!response.ok) throw new Error(`TURN service returned ${response.status}`);
     const data = await response.json();
     if (Array.isArray(data.iceServers) && data.iceServers.length) {
-      rtcConfig = { iceServers: [...data.iceServers, { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] };
+      rtcConfig = { iceServers: [...data.iceServers, { urls: "stun:stun.l.google.com:19302" }] };
       if (new URLSearchParams(location.search).get("relay") === "1") rtcConfig.iceTransportPolicy = "relay"; // test mode
       relayAvailable = data.iceServers.some(s => s.username);
       turnConfigAt = Date.now();
@@ -91,6 +92,76 @@ async function loadTurnConfiguration() {
   } catch (error) {
     console.warn("Hermes is using STUN-only calling; configure TURN for better connectivity:", error);
   } finally { clearTimeout(timer); }
+}
+
+
+// ---- Call connection check: can THIS phone reach the relay? Result decides whether relay is used on this phone ----
+async function fetchRelayServers() {
+  const token = await auth.currentUser.getIdToken();
+  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch("/api/turn-config", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error(`the server answered ${response.status} (relay settings missing in Vercel?)`);
+    const data = await response.json();
+    return Array.isArray(data.iceServers) ? data.iceServers : [];
+  } finally { clearTimeout(timer); }
+}
+function gatherCandidates(config, ms) {
+  return new Promise(resolve => {
+    const result = { host: 0, srflx: 0, relay: 0, errors: [] };
+    let pc; try { pc = new RTCPeerConnection(config); } catch (error) { result.errors.push(error.message); return resolve(result); }
+    const finish = () => { clearTimeout(timer); try { pc.close(); } catch {} resolve(result); };
+    const timer = setTimeout(finish, ms);
+    pc.createDataChannel("probe");
+    pc.onicecandidate = event => {
+      if (!event.candidate) return finish();
+      const kind = (event.candidate.candidate.match(/ typ (\w+)/) || [])[1];
+      if (kind in result) result[kind]++;
+    };
+    pc.onicecandidateerror = event => { const tag = `${event.errorCode || "?"} ${String(event.url || "").replace(/^(turns?|stuns?):/, "").split("?")[0]}`; if (result.errors.length < 4 && !result.errors.includes(tag)) result.errors.push(tag); };
+    pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish());
+  });
+}
+async function runConnectionCheck() {
+  const out = { direct: false, relay: false, relayCount: 0, errors: [], note: "" };
+  const direct = await gatherCandidates({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }, 5000);
+  out.direct = direct.srflx > 0;
+  let servers = [];
+  try { servers = await fetchRelayServers(); } catch (error) { out.note = "Could not load relay settings: " + (error.message || error); }
+  if (servers.some(s => s.username)) {
+    const relay = await gatherCandidates({ iceServers: servers, iceTransportPolicy: "relay" }, 9000);
+    out.relayCount = relay.relay; out.relay = relay.relay > 0; out.errors = relay.errors;
+  } else if (!out.note) out.note = "No relay is set up on the server (add TURN_USERNAME and TURN_CREDENTIAL in Vercel).";
+  try { localStorage.setItem("hermes-relay", out.relay ? "1" : "0"); localStorage.setItem("hermes-relay-checked", String(Date.now())); } catch {}
+  turnConfigAt = 0; // next call re-reads the setting
+  return out;
+}
+$("net-check-btn")?.addEventListener("click", async () => {
+  const button = $("net-check-btn"), box = $("net-check-result");
+  if (activeCallRef) return toast("Finish your call first.");
+  button.disabled = true; box.classList.remove("hidden"); box.textContent = "Checking… this takes about 15 seconds.";
+  try {
+    const r = await runConnectionCheck();
+    const lines = [
+      r.direct ? "✓ Direct route: this phone can find its public address." : "✗ Direct route: could not find a public address. Check your internet.",
+      r.relay ? `✓ Relay: reachable (${r.relayCount} relay routes). Relay is now ON for this phone.` : "✗ Relay: NOT reachable from this phone. Relay stays OFF.",
+    ];
+    if (r.note) lines.push("• " + r.note);
+    if (r.errors.length) lines.push("• Errors: " + r.errors.join(" ; "));
+    lines.push(r.relay ? "Calls from this phone can now cross different networks." : "Calls will only work when both phones can reach each other directly (for example the same Wi-Fi).");
+    box.textContent = lines.join("\n");
+  } catch (error) { box.textContent = "The check could not finish: " + (error.message || error); }
+  finally { button.disabled = false; }
+});
+// Quiet re-check once every 12 hours so relay turns itself on or off for this phone.
+function scheduleAutoRelayCheck() {
+  setTimeout(async () => {
+    try {
+      if (!currentUser || activeCallRef || incomingCallSnapshot || callStarting) return;
+      if (Date.now() - Number(localStorage.getItem("hermes-relay-checked") || 0) < 12 * 3600 * 1000) return;
+      await runConnectionCheck();
+    } catch {}
+  }, 6000);
 }
 
 function toast(message) {
@@ -370,7 +441,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!userSnap.exists()) await setDoc(userRef, { uid:user.uid, displayName:name, email:user.email, photoURL:user.photoURL||"", createdAt:serverTimestamp(), lastSeen:serverTimestamp() });
   currentProfile = userSnap.data() || {};
   setCachedPhoto(user.uid, currentProfile.photoURL); paintSelfAvatars();
-  loadConversations();
+  loadConversations(); scheduleAutoRelayCheck();
   watchIncomingCalls();
 });
 
@@ -1055,7 +1126,7 @@ function createPeerConnection(callRef, role) {
       setCallStatus("Couldn't connect the call");
       $("call-detail").textContent = (relayAvailable
         ? "These two networks can't reach each other directly and the relay didn't answer. Try Wi-Fi on both phones."
-        : "These two phones couldn't find a direct route to each other. Try again, or put both on Wi-Fi.")
+        : "These two phones couldn't find a direct route to each other. Open Profile > Call connection check on both phones, then try again. Or put both on Wi-Fi.")
         + ` [host ${d.host || 0}, stun ${d.srflx || 0}, relay ${d.relay || 0} | routes sent ${d.sent || 0}${d.sendFail ? " (failed " + d.sendFail + ": " + d.sendErr + ")" : ""}, received ${pc._added || 0}${d.errors?.length ? " | " + d.errors.join(" ; ") : ""}]`;
       console.warn("ICE diagnostics:", d);
       setTimeout(() => { if (peer === pc && pc.connectionState === "failed") { toast("The call could not stay connected."); finishCall(true, "failed"); } }, 4000);

@@ -523,3 +523,10 @@ input[type=file][hidden],#profile-photo-input{display:none!important}
 #profile-phone-otp{text-align:center;letter-spacing:.3em;font-size:18px;margin-bottom:10px}
 .profile-phone-entry{display:grid;grid-template-columns:48% 1fr;gap:8px}
 .profile-phone-entry select,.profile-phone-entry input{min-width:0;width:100%}
+
+/* No accidental text-selection popups on the call screen or message list gestures */
+.call-overlay,.call-overlay *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.call-detail{-webkit-user-select:text;user-select:text}
+.net-check{margin:14px 0;padding:16px;border-radius:16px;border:1px solid var(--hair);background:rgba(255,255,255,.02)}
+.net-check p{margin:6px 0 12px;color:var(--muted);font-size:13px;line-height:1.5}
+.net-check-result{margin:12px 0 0;padding:12px;border-radius:12px;border:1px solid var(--hair);background:#08100d;color:#d6e6dc;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
