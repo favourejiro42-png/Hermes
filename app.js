@@ -430,7 +430,7 @@ onAuthStateChanged(auth, async (user) => {
   currentUser = user;
   $("auth-screen").classList.toggle("hidden", !!user);
   $("app-screen").classList.toggle("hidden", !user);
-  if (!user) { cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
+  if (!user) { unlockApp(); currentProfile = {}; document.body.dataset.theme = "silver"; document.body.classList.remove("is-gold"); if (stopPlanWatch) { stopPlanWatch(); stopPlanWatch = null; } cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
   setupOneSignal(user).catch(error => console.warn("OneSignal will initialize when notifications are enabled:", error));
   const name = user.displayName || user.email?.split("@")[0] || user.phoneNumber || "Hermes member";
   $("side-name").textContent = name;
@@ -440,7 +440,9 @@ onAuthStateChanged(auth, async (user) => {
   const userSnap = await getDoc(userRef);
   if (!userSnap.exists()) await setDoc(userRef, { uid:user.uid, displayName:name, email:user.email, photoURL:user.photoURL||"", createdAt:serverTimestamp(), lastSeen:serverTimestamp() });
   currentProfile = userSnap.data() || {};
-  setCachedPhoto(user.uid, currentProfile.photoURL); paintSelfAvatars();
+  setCachedPhoto(user.uid, currentProfile.photoURL); paintSelfAvatars(); applyTheme();
+  if (readLock() && !goldActive(currentProfile)) unlockApp(); // the lock is a Gold feature
+  ensureAdminChat(); watchOwnPlan(user.uid);
   loadConversations(); scheduleAutoRelayCheck();
   watchIncomingCalls();
 });
@@ -454,8 +456,6 @@ $("signout-btn").addEventListener("click", async () => {
   } catch (error) { console.warn("OneSignal logout skipped:", error); }
   await signOut(auth);
 });
-$("profile-menu").addEventListener("click", editProfile);
-$("top-menu-btn").addEventListener("click", editProfile);
 $("top-camera-btn").addEventListener("click", () => { if (!activeChat) { toast("Open a conversation before sharing a photo."); return; } $("top-camera-input").click(); });
 $("top-camera-input").addEventListener("change", uploadAttachment);
 $("mobile-profile").addEventListener("click", editProfile);
@@ -466,7 +466,7 @@ async function editProfile() {
   $("profile-email-display").textContent = currentUser.email ? `Email: ${currentUser.email}` : "No email address linked";
   refreshPhoneLinkUi();
   paintSelfAvatars();
-  $("profile-dialog").showModal();
+  openPage($("profile-dialog"));
 }
 // ---- Phone linking (one-time in-app code; the server issues and checks it, see api/phone-link.js) ----
 const LINK_COUNTRIES = [
@@ -565,11 +565,11 @@ $("profile-save-btn").addEventListener("click", async (event) => {
     await setDoc(doc(db,"users",currentUser.uid), { displayName:name, about, updatedAt:serverTimestamp() }, {merge:true});
     currentProfile = {...currentProfile, displayName:name, about};
     $("side-name").textContent = name; currentProfile.displayName = name; paintSelfAvatars();
-    $("profile-dialog").close(); toast("Profile updated.");
+    closePage($("profile-dialog")); toast("Profile updated.");
   } catch(e) { toast("Profile update failed: " + e.message); }
 });
-$("profile-close-btn").addEventListener("click", () => $("profile-dialog").close());
-$("signout-mobile-btn").addEventListener("click", async () => { $("profile-dialog").close(); await signOut(auth); });
+$("profile-close-btn").addEventListener("click", () => closePage($("profile-dialog")));
+$("signout-mobile-btn").addEventListener("click", async () => { closePage($("profile-dialog")); await signOut(auth); });
 
 function loadConversations() {
   if (stopChats) stopChats();
@@ -590,13 +590,16 @@ function renderConversations() {
     return;
   }
   list.innerHTML = "";
-  filtered.sort((a,b)=>(b.updatedAt?.seconds||0)-(a.updatedAt?.seconds||0)).forEach(c => {
+  const pinned = c => (c.adminChat && !isAdminUser() ? 1 : 0);
+  filtered.sort((a,b)=> pinned(b) - pinned(a) || (b.updatedAt?.seconds||0)-(a.updatedAt?.seconds||0)).forEach(c => {
     const other = c.members.find(id => id !== currentUser.uid);
     const name = c.isGroup ? (c.name || "Group chat") : (c.memberNames?.[other] || "Hermes contact");
     const row = document.createElement("div");
     row.className = "chat-row" + (activeChat?.id === c.id ? " selected" : "");
     row.innerHTML = `<div class="avatar">${initials(name)}</div><div class="row-copy"><strong></strong><small></small></div>`;
-    row.querySelector("strong").textContent = name;
+    const nameNode = row.querySelector("strong"); nameNode.textContent = name;
+    if (c.adminChat && !isAdminUser()) { const tag = el("span", "official-tag", "OFFICIAL"); nameNode.append(tag); }
+    else if (!c.isGroup) getUserDoc(other).then(d => { if (goldActive(d)) nameNode.append(goldMark()); });
     paintAvatar(row.querySelector(".avatar"), name, c.isGroup ? null : other);
     row.querySelector("small").textContent = c.lastMessage || "Start the conversation";
     row.addEventListener("click", () => openChat(c));
@@ -634,7 +637,7 @@ function openChat(chat) {
     <header class="chat-header">
       <button id="back-chats" class="hdr-btn mobile-back" type="button" aria-label="Back to chats">${svg("back")}</button>
       <div class="avatar" id="chat-avatar">${initials(name)}</div>
-      <div class="profile-copy"><strong id="chat-contact"></strong><small>${chat.isGroup ? "Group chat" : "Hermes member"}</small></div>
+      <div class="profile-copy"><strong id="chat-contact"></strong><small>${chat.isGroup ? "Group chat" : (chat.adminChat && !isAdminUser() ? "Official support" : "Hermes member")}</small></div>
       <div class="call-actions">
         <button id="voice-call-btn" class="hdr-btn" type="button" title="Voice call" aria-label="Voice call">${svg("phone")}</button>
         <button id="video-call-btn" class="hdr-btn" type="button" title="Video call" aria-label="Video call">${svg("video")}</button>
@@ -671,6 +674,10 @@ function openChat(chat) {
     </form>`;
   $("chat-contact").textContent = name;
   paintAvatar($("chat-avatar"), name, otherId);
+  if (!chat.isGroup) {
+    ["chat-avatar", "chat-contact"].forEach(id => { $(id).classList.add("clickable"); $(id).onclick = () => openContactProfile(chat); });
+    getUserDoc(otherId).then(d => { if (goldActive(d) && activeChat?.id === chat.id) $("chat-contact")?.append(goldMark()); });
+  }
   $("sel-close").onclick = clearSelection;
   $("sel-delete").onclick = deleteSelected;
   $("sel-edit").onclick = () => { const n = selectedNodes()[0]; if (!n) return; startEdit(n.dataset.id, n._m.text); clearSelection(); };
@@ -884,7 +891,7 @@ function askConfirm(title, body, okLabel = "OK") {
     const done = value => { overlay.remove(); resolve(value); };
     card.querySelector(".confirm-cancel").onclick = () => done(false); card.querySelector(".confirm-ok").onclick = () => done(true);
     overlay.addEventListener("click", e => { if (e.target === overlay) done(false); });
-    overlay.append(card); (document.querySelector("dialog[open]") || document.body).append(overlay); // inside an open dialog it would otherwise be hidden behind it
+    overlay.append(card); topHost().append(overlay); // inside an open dialog it would otherwise be hidden behind it
   });
 }
 async function deleteSelected() {
@@ -985,7 +992,7 @@ function stopCallListeners() {
   callUnsubscribers.forEach(unsub => { try { unsub(); } catch {} });
   callUnsubscribers = [];
 }
-function setCallStatus(text) { $("call-status").textContent = text; }
+function setCallStatus(text) { $("call-status").textContent = text; updateCallPill(); }
 function prepareAudioContext() {
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch {}
 }
@@ -1004,6 +1011,7 @@ function beep(freqs, ms, volume = 0.12) {
 function startRing(kind) {
   stopRing();
   const tick = () => {
+    if (localStorage.getItem("hermes-ringtone") === "0") { if (kind === "incoming") navigator.vibrate?.([350, 150, 350]); return; }
     if (kind === "incoming") { beep([440, 480], 900, 0.14); navigator.vibrate?.([350, 150, 350]); }
     else beep([425], 1000, 0.08);
   };
@@ -1021,7 +1029,8 @@ function setCallState(state) {
 }
 function showCall(name, mode, status, state, uid) {
   const overlay = $("call-overlay");
-  callPeerName = name;
+  callPeerName = name; expandCall();
+  if (state !== "incoming") { try { history.pushState({ hermesCall: true }, ""); } catch {} }
   overlay.classList.remove("hidden", "has-remote-video", "local-on", "connected");
   overlay.classList.toggle("mode-video", mode === "video");
   overlay.classList.toggle("mode-audio", mode !== "video");
@@ -1244,7 +1253,7 @@ async function finishCall(updateRemote = true, outcome) {
   const chatId = callChatId, wasConnected = callConnected, ref = activeCallRef, role = callRole, mode = callMode, seconds = callSeconds, peerName = callPeerName;
   clearInterval(callClock); clearTimeout(ringTimer); clearTimeout(incomingDismissTimer); stopRing(); releaseScreen();
   callClock = null; ringTimer = null; callConnected = false; stopCallListeners();
-  const hide = () => { $("call-overlay").classList.add("hidden"); $("call-overlay").classList.remove("has-remote-video", "local-on", "connected", "ringing"); };
+  const hide = () => { expandCall(); $("call-overlay").classList.add("hidden"); $("call-overlay").classList.remove("has-remote-video", "local-on", "connected", "ringing"); };
   if (peer) { peer.ontrack = null; peer.onconnectionstatechange = null; peer.oniceconnectionstatechange = null; peer.onicecandidate = null; try { peer.close(); } catch {} peer = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   remoteStream = null;
@@ -1335,7 +1344,7 @@ function handleIncomingCallChange(change) {
   if (change.type !== "added") return;
   const data = change.doc.data();
   const created = data.createdAt?.toMillis?.();
-  if (created && Date.now() - created > 120000) return; // abandoned "ringing" document from an old session
+  if (created && Date.now() - created > 60000) return; // abandoned "ringing" document from an old session
   if (activeCallRef || callStarting || incomingCallSnapshot) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
   incomingCallSnapshot = { ref: change.doc.ref, data };
   callMode = data.mode || "audio";
@@ -1346,6 +1355,7 @@ function handleIncomingCallChange(change) {
 }
 function syncIncomingCallWatchers() {
   if (!currentUser) return;
+  cleanupStaleOutgoing();
   const ids = new Set(conversations.map(c => c.id));
   callWatchers.forEach((unsub, id) => { if (!ids.has(id)) { try { unsub(); } catch {} callWatchers.delete(id); } });
   ids.forEach(id => {
@@ -1567,7 +1577,7 @@ async function startRecording() {
   state.timer = setInterval(() => {
     const s = (Date.now() - state.startedAt) / 1000;
     const t = $("rec-timer"); if (t) t.textContent = fmtTime(s);
-    if (s >= VOICE_LIMIT) { toast("2 minute limit reached — sending."); stopRecording(); }
+    const cap = goldActive(currentProfile) ? 600 : 120; if (s >= cap) { toast(`${cap / 60} minute limit reached — sending.`); stopRecording(); }
   }, 250);
 }
 function stopRecording() { if (rec && rec.recorder.state === "recording") rec.recorder.stop(); }
@@ -1611,3 +1621,474 @@ document.querySelectorAll(".nav-item").forEach(button => button.addEventListener
   showFeatureTab(button.dataset.tab);
   document.body.classList.toggle("chat-open", button.dataset.tab === "chats" && $("chats-view").classList.contains("chat-open"));
 }));
+
+// =====================================================================
+// HERMES GOLD + SETTINGS + ADMIN + CONTACT PROFILE + APP LOCK + CALL BAR
+// =====================================================================
+const ADMIN_EMAIL = "favourejiro768@gmail.com";
+const GOLD_PRICE_NGN = "₦6,800", GOLD_PRICE_USD = "$5";
+const PAY = { bank: "OPay", account: "8073568041", name: "Hermes Limited" };
+Object.assign(ICONS, {
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M18.400 5.600l-1.800 1.800M7.400 16.600l-1.800 1.800"/>',
+  bell: '<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20a2 2 0 0 0 4 0"/>',
+  lock: '<rect x="5" y="10.500" width="14" height="10" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
+  palette: '<path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.400 0 2-1 1.500-2.100-.5-1.200.2-2.400 1.600-2.400H17a3.500 3.500 0 0 0 3.500-3.500C20.500 7 16.700 3.500 12 3.500z"/><circle cx="8" cy="11" r="1"/><circle cx="11" cy="7.500" r="1"/><circle cx="15.500" cy="8.500" r="1"/>',
+  user: '<circle cx="12" cy="8" r="3.500"/><path d="M5 20c.6-4 3.200-6 7-6s6.400 2 7 6"/>',
+  shield: '<path d="M12 3l7 2.500V11c0 4.500-3 8-7 10-4-2-7-5.500-7-10V5.500z"/><path d="m9 12 2.200 2.200L15.500 10"/>',
+  check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  logout: '<path d="M9 4.500H6.500a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H9M15 8l4 4-4 4M19 12H9.500"/>'
+});
+const crestSvg = () => '<svg class="gold-mark-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.500 4.200 8l4.300 3.800L12 5l3.500 6.800L19.800 8 21 17.500z" fill="#f0c24b"/><rect x="4" y="19" width="16" height="2.200" rx="1.100" fill="#d9a21f"/></svg>';
+const goldActive = p => Number(p?.goldUntil || 0) > Date.now();
+const fmtDate = ms => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const daysLeft = ms => Math.max(0, Math.ceil((ms - Date.now()) / 86400000));
+function isAdminUser() {
+  return !!currentUser && String(currentUser.email || "").toLowerCase() === ADMIN_EMAIL && currentUser.emailVerified === true
+    && (currentUser.providerData || []).some(p => p.providerId === "google.com");
+}
+function goldMark() { const s = el("span", "gold-mark"); s.title = "Hermes Gold member"; s.innerHTML = crestSvg(); return s; }
+
+// ---- other people's profiles (cached) ----
+const userDocs = new Map();
+function getUserDoc(uid, fresh = false) {
+  if (!uid) return Promise.resolve({});
+  const hit = userDocs.get(uid);
+  if (hit && !fresh && Date.now() - hit.at < 5 * 60000) return hit.p;
+  const p = getDoc(doc(db, "users", uid)).then(s => (s.exists() ? s.data() : {})).catch(() => ({}));
+  userDocs.set(uid, { p, at: Date.now() });
+  return p;
+}
+
+// ---- theme: Silver for everyone, Gold for Hermes Gold members ----
+function applyTheme() {
+  const pref = localStorage.getItem("hermes-theme") || "gold";
+  const gold = goldActive(currentProfile) && pref !== "silver";
+  document.body.dataset.theme = gold ? "gold" : "silver";
+  document.body.classList.toggle("is-gold", goldActive(currentProfile));
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#050908");
+  refreshGoldUi();
+}
+function refreshGoldUi() {
+  const gold = goldActive(currentProfile), name = currentProfile.displayName || currentUser?.displayName || "Your account";
+  const side = $("side-name"); if (side) { side.textContent = name; if (gold) side.append(goldMark()); }
+  const plan = $("profile-plan");
+  if (plan) {
+    plan.innerHTML = "";
+    const btn = el("button", "plan-pill" + (gold ? " is-gold" : ""), gold ? `Hermes Gold · ${daysLeft(currentProfile.goldUntil)} days left` : "Upgrade to Hermes Gold");
+    btn.type = "button"; btn.addEventListener("click", openGold); plan.append(btn);
+  }
+  const sub = $("set-gold-sub"); if (sub) sub.textContent = gold ? `Active until ${fmtDate(currentProfile.goldUntil)}` : `${GOLD_PRICE_NGN} / month · badge, app lock and more`;
+  const status = $("gold-status");
+  if (status) {
+    status.className = "gold-status" + (gold ? " is-active" : "");
+    status.innerHTML = gold ? `<span class="gs-ico">${svg("check")}</span><div><strong>Hermes Gold is active</strong><small>Until ${fmtDate(currentProfile.goldUntil)} · ${daysLeft(currentProfile.goldUntil)} days left. Activate a new code to add 30 more days.</small></div>`
+      : `<span class="gs-ico">${svg("lock")}</span><div><strong>Not active yet</strong><small>Pay, send your receipt to Hermes Admin, then activate your code below.</small></div>`;
+  }
+  const goldSub = $("theme-gold-sub"); if (goldSub) goldSub.textContent = gold ? "Hermes Gold" : "Hermes Gold only";
+  const pref = localStorage.getItem("hermes-theme") || "gold", effective = document.body.dataset.theme;
+  $("theme-silver")?.classList.toggle("on", effective === "silver"); $("theme-gold")?.classList.toggle("on", effective === "gold");
+  renderLockSettings();
+}
+
+// ---- full-page navigation (back arrow and phone back button) ----
+const pageStack = []; let ignorePop = false;
+// Where to put pop-up sheets: inside the page that is on top (a modal dialog hides anything outside it).
+function topHost() { const d = pageStack[pageStack.length - 1]; return d && d.open ? d : document.body; }
+function openPage(dialog) { if (!dialog) return; if (!dialog.open) dialog.showModal(); pageStack.push(dialog); try { history.pushState({ hermesPage: true }, ""); } catch {} }
+function closePage(dialog) {
+  if (!dialog) return;
+  const i = pageStack.indexOf(dialog);
+  if (i >= 0) { pageStack.splice(i, 1); ignorePop = true; try { history.back(); } catch { ignorePop = false; } }
+  if (dialog.open) dialog.close();
+}
+window.addEventListener("popstate", () => {
+  if (ignorePop) { ignorePop = false; return; }
+  const overlay = $("call-overlay");
+  if (overlay && !overlay.classList.contains("hidden") && !overlay.classList.contains("minimized") && overlay.dataset.state !== "incoming") { minimizeCall(); return; }
+  const top = pageStack.pop(); if (top?.open) top.close();
+});
+document.addEventListener("click", event => { const b = event.target.closest("[data-close]"); if (b) closePage($(b.dataset.close)); });
+
+// ---- injected pages ----
+document.body.insertAdjacentHTML("beforeend", `
+<div id="menu-pop" class="menu-pop hidden" role="menu">
+  <button type="button" data-go="profile" role="menuitem"><span class="mi">${svg("user")}</span>Profile</button>
+  <button type="button" data-go="settings" role="menuitem"><span class="mi">${svg("settings")}</span>Settings</button>
+  <button type="button" data-go="gold" role="menuitem" class="gold-item"><span class="mi">${crestSvg()}</span>Hermes Gold</button>
+  <button type="button" data-go="signout" role="menuitem"><span class="mi">${svg("logout")}</span>Sign out</button>
+</div>
+
+<dialog id="settings-dialog" class="modal full-page">
+  <div class="page-top"><button class="icon-btn" data-close="settings-dialog" type="button" aria-label="Back">‹</button><span>Settings</span><span class="page-top-spacer"></span></div>
+  <div class="page-body">
+    <button id="set-gold-card" class="set-gold-card" type="button"><img src="/gold-badge-small.webp" alt="" width="54" height="54"><div><strong>Hermes Gold</strong><small id="set-gold-sub"></small></div><span class="chev">${svg("right")}</span></button>
+    <section class="set-section"><h3>Permissions</h3>
+      <div class="set-row"><div><strong>Notifications</strong><small id="perm-notif">…</small></div><button class="mini-btn" id="perm-notif-btn" type="button">Allow</button></div>
+      <div class="set-row"><div><strong>Microphone</strong><small id="perm-mic">…</small></div><button class="mini-btn" id="perm-mic-btn" type="button">Allow</button></div>
+      <div class="set-row"><div><strong>Camera</strong><small id="perm-cam">…</small></div><button class="mini-btn" id="perm-cam-btn" type="button">Allow</button></div>
+      <p class="set-note">If something shows Blocked, change it in your browser's site settings (tap the lock icon next to the address).</p>
+    </section>
+    <section class="set-section"><h3>Notifications</h3>
+      <div class="set-row"><div><strong>Push alerts</strong><small>Be alerted about new messages and calls</small></div><button id="set-push-btn" class="mini-btn" type="button">Enable</button></div>
+      <label class="set-row"><div><strong>Call ringtone</strong><small>Sound while a call rings</small></div><input type="checkbox" id="set-ringtone" class="switch"></label>
+    </section>
+    <section class="set-section"><h3>Appearance</h3>
+      <div class="theme-grid">
+        <button id="theme-silver" class="theme-card silver" type="button"><span class="swatch"></span><strong>Silver</strong><small>Classic Hermes</small></button>
+        <button id="theme-gold" class="theme-card gold" type="button"><span class="swatch"></span><strong>Gold</strong><small id="theme-gold-sub">Hermes Gold only</small></button>
+      </div>
+    </section>
+    <section class="set-section"><h3>Privacy</h3>
+      <label class="set-row"><div><strong>Show my phone number</strong><small>On my profile, to people I chat with</small></div><input type="checkbox" id="set-showphone" class="switch"></label>
+    </section>
+    <section class="set-section"><h3>Security</h3><div id="lock-settings"></div></section>
+    <section class="set-section hidden" id="set-admin-section"><h3>Admin</h3><button id="open-admin" class="outline-btn full-width" type="button">Open admin panel</button></section>
+    <section class="set-section"><button id="set-signout" class="profile-signout" type="button">Sign out of Hermes</button></section>
+  </div>
+</dialog>
+
+<dialog id="gold-dialog" class="modal full-page gold-page">
+  <div class="page-top"><button class="icon-btn" data-close="gold-dialog" type="button" aria-label="Back">‹</button><span>Hermes Gold</span><span class="page-top-spacer"></span></div>
+  <div class="page-body gold-body">
+    <div class="gold-hero"><img src="/gold-badge.webp" alt="Hermes Gold plan badge" class="gold-hero-badge"><p class="eyebrow">THE PRIVATE TIER</p>
+      <div class="gold-price"><strong>${GOLD_PRICE_NGN}</strong><span>/ month</span></div><small class="gold-usd">about ${GOLD_PRICE_USD} per month</small></div>
+    <div id="gold-status" class="gold-status"></div>
+    <ul class="gold-features">
+      <li><span>${svg("lock")}</span><div><strong>App lock</strong><small>Your own passcode, auto-lock and a private screen when you switch apps</small></div></li>
+      <li><span>${crestSvg()}</span><div><strong>Gold badge</strong><small>A crown beside your name, seen by everyone you chat with</small></div></li>
+      <li><span>${svg("palette")}</span><div><strong>Gold design</strong><small>The full gold-and-green look across Hermes</small></div></li>
+      <li><span>${svg("mic")}</span><div><strong>10-minute voice notes</strong><small>Standard members get 2 minutes</small></div></li>
+      <li><span>${svg("shield")}</span><div><strong>Priority support</strong><small>Direct line to Hermes Admin</small></div></li>
+    </ul>
+    <section class="gold-steps">
+      <h3>How to get Hermes Gold</h3>
+      <div class="gstep"><b>1</b><div><strong>Send ${GOLD_PRICE_NGN} to</strong>
+        <div class="pay-card"><div><small>Bank</small><strong>${PAY.bank}</strong></div><div><small>Account number</small><strong id="pay-account">${PAY.account}</strong></div><div><small>Account name</small><strong>${PAY.name}</strong></div>
+        <button id="pay-copy" class="mini-btn" type="button">Copy account number</button></div></div></div>
+      <div class="gstep"><b>2</b><div><strong>Send your receipt</strong><small>Send the payment receipt to Hermes Admin in Hermes.</small><button id="gold-open-admin-chat" class="outline-btn" type="button">Message Hermes Admin</button></div></div>
+      <div class="gstep"><b>3</b><div><strong>Activate your code</strong><small>The admin sends you a one-time code in the chat. Paste it here.</small>
+        <div class="inline-form"><input id="gold-code" placeholder="HG-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="gold-activate" class="primary-btn" type="button">Activate</button></div></div></div>
+    </section>
+    <p class="set-note">Each code works once, only on the account it was made for, and adds 30 days. Hermes Admin confirms payments by hand.</p>
+  </div>
+</dialog>
+
+<dialog id="admin-dialog" class="modal full-page">
+  <div class="page-top"><button class="icon-btn" data-close="admin-dialog" type="button" aria-label="Back">‹</button><span>Admin</span><span class="page-top-spacer"></span></div>
+  <div class="page-body">
+    <section class="set-section"><h3>Add a member by email</h3><div class="inline-form"><input id="admin-email" type="email" placeholder="member@example.com" autocomplete="off"><button id="admin-add" class="mini-btn strong" type="button">Find</button></div><p class="set-note">Everyone gets a Hermes Admin chat automatically. Use this if someone is missing.</p></section>
+    <section id="admin-result" class="code-result hidden"></section>
+    <section class="set-section"><h3>Members</h3><div id="admin-list" class="admin-list"></div></section>
+  </div>
+</dialog>
+
+<dialog id="contact-dialog" class="modal full-page">
+  <div class="page-top"><button class="icon-btn" data-close="contact-dialog" type="button" aria-label="Back">‹</button><span>Contact info</span><span class="page-top-spacer"></span></div>
+  <div class="page-body">
+    <div class="contact-hero"><button id="contact-avatar" class="profile-large-avatar contact-avatar" type="button" aria-label="View photo">H</button><h2 id="contact-name"></h2><small id="contact-sub"></small></div>
+    <div class="contact-actions"><button id="contact-msg" type="button"><span>${svg("send")}</span>Message</button><button id="contact-voice" type="button"><span>${svg("phone")}</span>Voice</button><button id="contact-video" type="button"><span>${svg("video")}</span>Video</button></div>
+    <section class="set-section"><h3>About</h3><p id="contact-about" class="contact-about"></p></section>
+    <section class="set-section hidden" id="contact-phone-sec"><h3>Phone</h3><p id="contact-phone" class="contact-about"></p></section>
+    <section class="set-section"><h3>Shared in this chat</h3><div id="contact-media" class="media-grid"></div><div id="contact-files" class="contact-files"></div><p id="contact-empty" class="set-note hidden">Nothing shared yet.</p></section>
+  </div>
+</dialog>
+
+<div id="photo-viewer" class="photo-viewer hidden"><img alt="Profile photo"></div>
+
+<div id="lock-screen" class="lock-screen hidden" aria-live="polite">
+  <img src="/gold-badge-small.webp" alt="" class="lock-badge" width="84" height="84">
+  <h2>Hermes is locked</h2><p id="lock-sub">Enter your passcode</p>
+  <div id="lock-dots" class="pass-dots"></div>
+  <div id="lock-pad"></div>
+  <button id="lock-forgot" class="link-btn" type="button">Forgot passcode? Sign out</button>
+</div>
+
+<div id="call-pill" class="call-pill hidden"><button id="call-pill-open" type="button"><span class="pill-dot"></span><strong id="call-pill-name"></strong><span id="call-pill-status"></span></button><button id="call-pill-end" type="button" aria-label="End call">${svg("phone-end")}</button></div>
+`);
+
+// ---- menu ----
+function toggleMenu(anchor) {
+  const pop = $("menu-pop");
+  if (!pop.classList.contains("hidden")) return pop.classList.add("hidden");
+  const rect = anchor.getBoundingClientRect();
+  pop.style.top = Math.round(rect.bottom + 8) + "px";
+  pop.style.right = Math.max(10, Math.round(window.innerWidth - rect.right)) + "px";
+  pop.classList.remove("hidden");
+}
+$("profile-menu").addEventListener("click", e => { e.stopPropagation(); toggleMenu(e.currentTarget); });
+$("top-menu-btn").addEventListener("click", e => { e.stopPropagation(); toggleMenu(e.currentTarget); });
+document.addEventListener("click", e => { if (!e.target.closest("#menu-pop")) $("menu-pop").classList.add("hidden"); });
+$("menu-pop").addEventListener("click", async e => {
+  const go = e.target.closest("[data-go]")?.dataset.go; if (!go) return;
+  $("menu-pop").classList.add("hidden");
+  if (go === "profile") editProfile(); else if (go === "settings") openSettings(); else if (go === "gold") openGold();
+  else if (go === "signout") await signOut(auth);
+});
+$("mobile-profile").addEventListener("click", () => {});
+
+// ---- Settings ----
+async function permState(name) { try { return (await navigator.permissions.query({ name })).state; } catch { return "unknown"; } }
+const permText = s => ({ granted: "Allowed", denied: "Blocked in browser settings", prompt: "Not asked yet", default: "Not asked yet", unknown: "Asked when needed" }[s] || "Asked when needed");
+async function refreshPermissions() {
+  const notif = typeof Notification === "undefined" ? "unknown" : Notification.permission;
+  const mic = await permState("microphone"), cam = await permState("camera");
+  [["perm-notif", notif], ["perm-mic", mic], ["perm-cam", cam]].forEach(([id, state]) => {
+    $(id).textContent = permText(state); const btn = $(id + "-btn"); btn.classList.toggle("hidden", state === "granted"); btn.disabled = state === "denied";
+  });
+}
+$("perm-mic-btn").addEventListener("click", async () => { try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch (e) { toast(mediaErrorMessage(e)); } refreshPermissions(); });
+$("perm-cam-btn").addEventListener("click", async () => { try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()); } catch (e) { toast(mediaErrorMessage(e)); } refreshPermissions(); });
+$("perm-notif-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
+$("set-push-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
+$("set-ringtone").addEventListener("change", e => localStorage.setItem("hermes-ringtone", e.target.checked ? "1" : "0"));
+$("set-showphone").addEventListener("change", async e => {
+  try { await setDoc(doc(db, "users", currentUser.uid), { showPhone: e.target.checked }, { merge: true }); currentProfile.showPhone = e.target.checked; userDocs.delete(currentUser.uid); toast(e.target.checked ? "Your number is visible on your profile." : "Your number is hidden."); }
+  catch (err) { e.target.checked = !e.target.checked; toast("Could not save: " + err.message); }
+});
+$("theme-silver").addEventListener("click", () => { localStorage.setItem("hermes-theme", "silver"); applyTheme(); });
+$("theme-gold").addEventListener("click", () => { if (!goldActive(currentProfile)) { toast("The Gold design is part of Hermes Gold."); return openGold(); } localStorage.setItem("hermes-theme", "gold"); applyTheme(); });
+$("set-gold-card").addEventListener("click", openGold);
+$("set-signout").addEventListener("click", async () => { closePage($("settings-dialog")); await signOut(auth); });
+$("open-admin").addEventListener("click", openAdmin);
+function openSettings() {
+  $("set-ringtone").checked = localStorage.getItem("hermes-ringtone") !== "0";
+  $("set-showphone").checked = !!currentProfile.showPhone;
+  $("set-admin-section").classList.toggle("hidden", !isAdminUser());
+  refreshGoldUi(); refreshPermissions(); openPage($("settings-dialog"));
+}
+
+// ---- Hermes Gold page ----
+async function goldApi(payload) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/gold", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(payload), cache: "no-store" });
+  let data = {}; try { data = await response.json(); } catch {}
+  if (!response.ok) { const error = new Error(data.error || `Request failed (${response.status})`); error.status = response.status; throw error; }
+  return data;
+}
+function openGold() { refreshGoldUi(); openPage($("gold-dialog")); }
+$("pay-copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(PAY.account); toast("Account number copied."); } catch { toast("Account number: " + PAY.account); } });
+$("gold-open-admin-chat").addEventListener("click", async () => {
+  let chat = conversations.find(c => c.adminChat && !isAdminUser());
+  if (!chat) { await ensureAdminChat(); chat = conversations.find(c => c.adminChat); }
+  if (!chat) return toast("The Hermes Admin chat is not ready yet. Try again in a moment.");
+  closePage($("gold-dialog")); if ($("settings-dialog").open) closePage($("settings-dialog"));
+  $("chats-view").classList.remove("hidden"); $("placeholder-view").classList.add("hidden"); document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.tab === "chats"));
+  setTimeout(() => openChat(chat), 60);
+});
+$("gold-activate").addEventListener("click", async () => {
+  const code = $("gold-code").value.trim(); if (!code) return toast("Paste your activation code first.");
+  const button = $("gold-activate"); button.disabled = true;
+  try {
+    const result = await goldApi({ action: "redeem", code });
+    currentProfile = { ...currentProfile, goldUntil: result.goldUntil, plan: "gold" }; userDocs.delete(currentUser.uid);
+    $("gold-code").value = ""; applyTheme(); toast(`Hermes Gold is active until ${fmtDate(result.goldUntil)}.`);
+  } catch (error) { toast(error.message); } finally { button.disabled = false; }
+});
+async function ensureAdminChat(retry = true) {
+  try {
+    const result = await goldApi({ action: "ensureAdminChat" });
+    if (result.pending && retry) setTimeout(() => ensureAdminChat(false), 60000);
+    return result;
+  } catch (error) { console.warn("Admin chat:", error.message); return {}; }
+}
+
+// ---- Admin panel (only the Google-verified admin account; the server checks this again on every action) ----
+function openAdmin() { if (!isAdminUser()) return toast("Admin only."); renderAdmin(); openPage($("admin-dialog")); }
+async function renderAdmin() {
+  const list = $("admin-list"); if (!list) return;
+  const chats = conversations.filter(c => c.adminChat && c.members.includes(currentUser.uid));
+  list.innerHTML = chats.length ? "" : '<p class="set-note">No members yet. People appear here after they sign in.</p>';
+  for (const chat of chats) {
+    const other = chat.members.find(id => id !== currentUser.uid), name = chat.memberNames?.[other] || "Member";
+    const row = el("div", "admin-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), strong = el("strong", "", name), small = el("small", "", "…");
+    paintAvatar(av, name, other); copy.append(strong, small);
+    const actions = el("div", "admin-actions");
+    const code = el("button", "mini-btn strong", "Send code"), open = el("button", "mini-btn", "Chat"), revoke = el("button", "mini-btn danger hidden", "Remove Gold");
+    [code, open, revoke].forEach(b => (b.type = "button")); actions.append(code, open, revoke); row.append(av, copy, actions); list.append(row);
+    getUserDoc(other, true).then(d => { const g = goldActive(d); small.textContent = g ? `Gold until ${fmtDate(d.goldUntil)}` : "Not Gold"; if (g) strong.append(goldMark()); revoke.classList.toggle("hidden", !g); });
+    open.addEventListener("click", () => { closePage($("admin-dialog")); if ($("settings-dialog").open) closePage($("settings-dialog")); setTimeout(() => openChat(chat), 60); });
+    code.addEventListener("click", async () => {
+      if (!(await askConfirm(`Send a Gold code to ${name}?`, "A one-time 30-day code for this person is sent into their Hermes Admin chat. Only send it after you have confirmed their payment.", "Send code"))) return;
+      code.disabled = true;
+      try { const r = await goldApi({ action: "issue", uid: other }); showAdminCode(name, r.code); toast(`Code sent to ${name} in chat.`); }
+      catch (error) { toast(error.message); } finally { code.disabled = false; }
+    });
+    revoke.addEventListener("click", async () => {
+      if (!(await askConfirm(`Remove Gold from ${name}?`, "Their Gold features switch off immediately.", "Remove"))) return;
+      try { await goldApi({ action: "revoke", uid: other }); toast("Gold removed."); renderAdmin(); } catch (error) { toast(error.message); }
+    });
+  }
+}
+function showAdminCode(name, code) {
+  const box = $("admin-result"); box.classList.remove("hidden");
+  box.innerHTML = `<small>Code sent to ${name.replace(/</g, "&lt;")}</small><strong>${code}</strong><button class="mini-btn" type="button" id="admin-copy-code">Copy</button>`;
+  $("admin-copy-code").addEventListener("click", async () => { try { await navigator.clipboard.writeText(code); toast("Copied."); } catch { toast(code); } });
+}
+$("admin-add").addEventListener("click", async () => {
+  const email = $("admin-email").value.trim(); if (!email) return toast("Enter an email address.");
+  try { const r = await goldApi({ action: "lookup", email }); toast(`${r.name} added. Their chat is ready.`); $("admin-email").value = ""; setTimeout(renderAdmin, 900); }
+  catch (error) { toast(error.message); }
+});
+
+// ---- Contact profile (tap a name or photo in a chat) ----
+function openContactProfile(chat) {
+  if (!chat || chat.isGroup) return;
+  const otherId = chat.members.find(id => id !== currentUser.uid), name = chatTitle(chat);
+  const nameEl = $("contact-name"); nameEl.textContent = name;
+  paintAvatar($("contact-avatar"), name, otherId);
+  $("contact-sub").textContent = chat.adminChat && !isAdminUser() ? "Official Hermes support" : "Hermes member";
+  $("contact-about").textContent = "…"; $("contact-phone-sec").classList.add("hidden");
+  getUserDoc(otherId, true).then(d => {
+    if (goldActive(d)) nameEl.append(goldMark());
+    $("contact-about").textContent = d.about || d.bio || "Hey there! I am using Hermes.";
+    if (d.showPhone && d.phoneNumber) { $("contact-phone").textContent = d.phoneNumber; $("contact-phone-sec").classList.remove("hidden"); }
+  });
+  const media = $("contact-media"), files = $("contact-files"); media.innerHTML = ""; files.innerHTML = "";
+  let count = 0, voice = 0;
+  [...($("messages")?.querySelectorAll(".message") || [])].forEach(node => {
+    const m = node._m; if (!m || m.deleted) return;
+    if (m.voiceUrl) voice++;
+    if (m.fileUrl) {
+      count++;
+      if ((m.fileType || "").startsWith("image/")) { const a = el("a", "media-thumb"); a.href = m.fileUrl; a.target = "_blank"; a.rel = "noopener"; const img = el("img"); img.src = m.fileUrl; img.loading = "lazy"; img.alt = m.fileName || "Photo"; a.append(img); media.append(a); }
+      else { const a = el("a", "file-chip"); a.href = m.fileUrl; a.target = "_blank"; a.rel = "noopener"; a.innerHTML = `<span class="file-chip-ico">${svg("file")}</span><span class="file-chip-name"></span><span class="file-chip-dl">${svg("download")}</span>`; a.querySelector(".file-chip-name").textContent = m.fileName || "File"; files.append(a); }
+    }
+  });
+  if (voice) files.append(el("p", "set-note", `${voice} voice note${voice > 1 ? "s" : ""} in this chat`));
+  $("contact-empty").classList.toggle("hidden", count + voice > 0);
+  $("contact-msg").onclick = () => closePage($("contact-dialog"));
+  $("contact-voice").onclick = () => { closePage($("contact-dialog")); setTimeout(() => startCall(chat, "audio"), 80); };
+  $("contact-video").onclick = () => { closePage($("contact-dialog")); setTimeout(() => startCall(chat, "video"), 80); };
+  openPage($("contact-dialog"));
+}
+$("contact-avatar").addEventListener("click", () => {
+  const url = $("contact-avatar").style.backgroundImage.replace(/^url\(["']?|["']?\)$/g, ""); if (!url) return;
+  const viewer = $("photo-viewer"); viewer.querySelector("img").src = url; viewer.classList.remove("hidden");
+});
+$("photo-viewer").addEventListener("click", () => $("photo-viewer").classList.add("hidden"));
+
+// ---- App lock (Hermes Gold) ----
+const LOCK_KEY = "hermes-lock-v1", FAIL_KEY = "hermes-lock-fail";
+let lockEngaged = false, hiddenAt = 0;
+const readLock = () => { try { return JSON.parse(localStorage.getItem(LOCK_KEY) || "null"); } catch { return null; } };
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+async function hashPasscode(passcode, salt, iter) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(passcode), "PBKDF2", false, ["deriveBits"]);
+  return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256));
+}
+async function saveLock(passcode, auto) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 150000;
+  localStorage.setItem(LOCK_KEY, JSON.stringify({ salt: b64(salt), iter, hash: await hashPasscode(passcode, salt, iter), auto }));
+  localStorage.removeItem(FAIL_KEY);
+}
+async function checkPasscode(passcode) {
+  const lock = readLock(); if (!lock) return true;
+  return (await hashPasscode(passcode, unb64(lock.salt), lock.iter)) === lock.hash;
+}
+function buildKeypad(onSubmit) {
+  const wrap = el("div", "keypad"), dots = el("div", "pass-dots"); let value = "";
+  const paint = () => { dots.innerHTML = ""; for (let i = 0; i < 6; i++) dots.append(el("span", i < value.length ? "on" : "")); };
+  const press = d => { if (value.length < 6) { value += d; paint(); } };
+  const grid = el("div", "keys");
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"].forEach(k => {
+    const b = el("button", "key" + (k === "OK" ? " ok" : ""), k); b.type = "button";
+    b.addEventListener("click", async () => {
+      if (k === "⌫") { value = value.slice(0, -1); paint(); }
+      else if (k === "OK") { if (value.length < 4) return toast("Use 4 to 6 digits."); const v = value; value = ""; paint(); await onSubmit(v, wrap); }
+      else press(k);
+    }); grid.append(b);
+  });
+  wrap.append(dots, grid); paint();
+  wrap.shake = () => { wrap.classList.remove("shake"); void wrap.offsetWidth; wrap.classList.add("shake"); };
+  return wrap;
+}
+function engageLock() {
+  if (lockEngaged || !readLock()) return;
+  lockEngaged = true; const screen = $("lock-screen"), pad = $("lock-pad"); pad.innerHTML = ""; $("lock-sub").textContent = "Enter your passcode";
+  const fail = () => { try { return JSON.parse(localStorage.getItem(FAIL_KEY) || "{}"); } catch { return {}; } };
+  const keypad = buildKeypad(async (code, wrap) => {
+    const f = fail(); if (f.until && Date.now() < f.until) { wrap.shake(); return toast(`Too many tries. Wait ${Math.ceil((f.until - Date.now()) / 1000)} seconds.`); }
+    if (await checkPasscode(code)) { localStorage.removeItem(FAIL_KEY); unlockApp(); return; }
+    const n = (f.n || 0) + 1, until = n % 5 === 0 ? Date.now() + Math.min(15 * 60000, 30000 * 2 ** (n / 5 - 1)) : 0;
+    localStorage.setItem(FAIL_KEY, JSON.stringify({ n, until })); wrap.shake(); navigator.vibrate?.(120);
+    $("lock-sub").textContent = until ? "Too many wrong tries. Please wait." : "Wrong passcode. Try again.";
+  });
+  pad.append(keypad); $("lock-dots").classList.add("hidden"); screen.classList.remove("hidden"); document.body.classList.add("is-locked");
+}
+function unlockApp() { lockEngaged = false; $("lock-screen").classList.add("hidden"); document.body.classList.remove("is-locked"); }
+$("lock-forgot").addEventListener("click", async () => {
+  if (!(await askConfirm("Sign out of Hermes?", "Without your passcode, the only way in is to sign out and sign back in. Your passcode lock will be removed.", "Sign out"))) return;
+  localStorage.removeItem(LOCK_KEY); localStorage.removeItem(FAIL_KEY); unlockApp(); await signOut(auth);
+});
+if (readLock()) engageLock(); // lock immediately on load; released if signed out or not Gold
+document.addEventListener("visibilitychange", () => {
+  const lock = readLock(), gold = goldActive(currentProfile);
+  document.body.classList.toggle("privacy-blur", document.hidden && !!lock && gold);
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (lock && gold && currentUser && !lockEngaged) {
+    const away = Date.now() - hiddenAt;
+    if (lock.auto === 0 || (lock.auto > 0 && away >= lock.auto)) engageLock();
+  }
+});
+function renderLockSettings() {
+  const box = $("lock-settings"); if (!box) return;
+  const gold = goldActive(currentProfile), lock = readLock(); box.innerHTML = "";
+  if (!gold) { box.innerHTML = `<div class="set-row"><div><strong>App lock</strong><small>Lock Hermes with your own passcode. A Hermes Gold feature.</small></div><button class="mini-btn strong" id="lock-get-gold" type="button">Get Gold</button></div>`; $("lock-get-gold").addEventListener("click", openGold); return; }
+  if (!lock) { box.innerHTML = `<div class="set-row"><div><strong>App lock</strong><small>Ask for a passcode when Hermes opens</small></div><button class="mini-btn strong" id="lock-set" type="button">Set passcode</button></div>`; $("lock-set").addEventListener("click", () => setPasscodeFlow()); return; }
+  box.innerHTML = `<div class="set-row"><div><strong>Auto-lock</strong><small>When you leave Hermes</small></div><select id="lock-auto" class="mini-select"><option value="0">Immediately</option><option value="60000">After 1 minute</option><option value="300000">After 5 minutes</option><option value="900000">After 15 minutes</option><option value="-1">Never (only on open)</option></select></div>
+    <div class="set-row"><div><strong>Lock now</strong><small>Lock Hermes right away</small></div><button class="mini-btn" id="lock-now" type="button">Lock</button></div>
+    <div class="set-row"><div><strong>Passcode</strong><small>Change or remove your passcode</small></div><div class="btn-pair"><button class="mini-btn" id="lock-change" type="button">Change</button><button class="mini-btn danger" id="lock-remove" type="button">Remove</button></div></div>`;
+  $("lock-auto").value = String(lock.auto ?? 0);
+  $("lock-auto").addEventListener("change", e => { const l = readLock(); l.auto = Number(e.target.value); localStorage.setItem(LOCK_KEY, JSON.stringify(l)); toast("Auto-lock updated."); });
+  $("lock-now").addEventListener("click", () => { closePage($("settings-dialog")); setTimeout(engageLock, 100); });
+  $("lock-change").addEventListener("click", () => setPasscodeFlow(true));
+  $("lock-remove").addEventListener("click", async () => { if (await askConfirm("Remove app lock?", "Hermes will open without a passcode.", "Remove")) { localStorage.removeItem(LOCK_KEY); localStorage.removeItem(FAIL_KEY); renderLockSettings(); toast("App lock removed."); } });
+}
+function setPasscodeFlow(change = false) {
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card pass-card");
+  const title = el("h3", "", change ? "New passcode" : "Create a passcode"), hint = el("p", "", "Choose 4 to 6 digits."); card.append(title, hint);
+  let first = null;
+  const pad = buildKeypad(async (code, wrap) => {
+    if (first === null) { first = code; title.textContent = "Confirm passcode"; hint.textContent = "Enter it once more."; return; }
+    if (code !== first) { first = null; title.textContent = change ? "New passcode" : "Create a passcode"; hint.textContent = "They did not match. Start again."; return wrap.shake(); }
+    const old = readLock(); await saveLock(code, old ? old.auto : 0); overlay.remove(); renderLockSettings(); toast("App lock is on.");
+  });
+  const cancel = el("button", "link-btn", "Cancel"); cancel.type = "button"; cancel.addEventListener("click", () => overlay.remove());
+  card.append(pad, cancel); overlay.append(card); topHost().append(overlay);
+}
+
+// ---- Call bar: leave the call screen and still end the call ----
+function minimizeCall() {
+  const overlay = $("call-overlay"); if (overlay.classList.contains("hidden") || overlay.dataset.state === "incoming") return;
+  overlay.classList.add("minimized"); $("call-pill").classList.remove("hidden"); updateCallPill();
+}
+function expandCall() { $("call-overlay").classList.remove("minimized"); $("call-pill").classList.add("hidden"); }
+function updateCallPill() { $("call-pill-name").textContent = callPeerName || "Call"; $("call-pill-status").textContent = $("call-status").textContent; $("call-pill").classList.toggle("is-ringing", $("call-overlay").classList.contains("ringing")); }
+$("call-minimize").addEventListener("click", minimizeCall);
+$("call-pill-open").addEventListener("click", expandCall);
+$("call-pill-end").addEventListener("click", () => { expandCall(); finishCall(true); });
+
+let stopPlanWatch = null;
+function watchOwnPlan(uid) {
+  if (stopPlanWatch) stopPlanWatch();
+  stopPlanWatch = onSnapshot(doc(db, "users", uid), snap => {
+    const d = snap.data() || {};
+    if (Number(d.goldUntil || 0) !== Number(currentProfile.goldUntil || 0)) {
+      currentProfile = { ...currentProfile, goldUntil: d.goldUntil, plan: d.plan }; userDocs.delete(uid); applyTheme();
+      if (readLock() && !goldActive(currentProfile)) unlockApp();
+    }
+  }, () => {});
+}
+let staleCleaned = false;
+async function cleanupStaleOutgoing() { // a call you walked away from (closed the app) must not keep ringing
+  if (staleCleaned || !currentUser) return; staleCleaned = true;
+  for (const c of conversations) {
+    try {
+      const snap = await getDocs(query(collection(db, "conversations", c.id, "calls"), where("callerId", "==", currentUser.uid), where("status", "==", "ringing")));
+      snap.forEach(d => { if (!activeCallRef || activeCallRef.id !== d.id) updateDoc(d.ref, { status: "ended", endedAt: serverTimestamp() }).catch(() => {}); });
+    } catch {}
+  }
+}

@@ -96,7 +96,7 @@
     <div class="call-stage">
       <video id="remote-video" autoplay playsinline muted></video>
       <video id="local-video" autoplay muted playsinline></video>
-      <div class="call-shade"></div>
+      <div class="call-shade"></div><button id="call-minimize" class="call-min" type="button" aria-label="Minimize call"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       <div class="call-top"><div class="call-kind" id="call-kind">Hermes voice call</div><h2 id="call-name">Hermes contact</h2><div class="call-status" id="call-status">Connecting…</div><div class="call-detail" id="call-detail"></div></div>
       <div class="call-center"><div class="call-avatar-wrap"><div class="call-avatar" id="call-avatar">H</div></div></div>
       <div class="call-bottom">
@@ -117,12 +117,13 @@
     <div class="modal-body"><p>Search by email address or international phone number.</p><label>Email or phone number<input id="contact-email" type="text" placeholder="friend@example.com or +234…"></label><button id="find-contact-btn" class="primary-btn">Find account <span>→</span></button><button id="create-group-btn" class="outline-btn full-width" type="button">＋ Create a group chat</button><small id="find-result"></small></div>
   </dialog>
 
-  <dialog id="profile-dialog" class="modal profile-modal">
+  <dialog id="profile-dialog" class="modal profile-modal full-page">
     <div class="profile-modal-top"><button id="profile-close-btn" class="icon-btn" type="button" aria-label="Close profile">‹</button><span>Profile</span><span class="profile-top-spacer"></span></div>
     <div class="profile-modal-body">
       <div class="profile-photo-wrap"><div class="profile-large-avatar" id="profile-large-avatar">H</div><button id="profile-photo-btn" class="profile-photo-edit" type="button" aria-label="Change profile photo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h3L8.600 5h6.800L17 7.500h3V19H4z"/><circle cx="12" cy="13" r="3.500"/></svg></button></div>
       <input id="profile-photo-input" type="file" accept="image/*" hidden>
       <button id="profile-photo-remove" class="link-btn hidden" type="button">Remove photo</button>
+      <div id="profile-plan" class="profile-plan"></div>
       <div class="eyebrow">YOUR HERMES IDENTITY</div>
       <h2>Make it yours.</h2>
       <p class="profile-email" id="profile-email-display"></p>
