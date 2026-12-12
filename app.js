@@ -1437,15 +1437,15 @@ function ensureTabPanes() {
   if (card.dataset.ready) return;
   card.dataset.ready = "1"; card.innerHTML = ""; card.classList.add("tab-card");
   const build = (key, html) => { const pane = el("div", "tab-pane hidden"); pane.dataset.pane = key; pane.innerHTML = html; card.append(pane); tabPanes[key] = pane; };
-  build("updates", `<div class="welcome-symbol">${svg("updates", "ico big")}</div><div class="eyebrow">24-HOUR MOMENTS</div><h2>Updates</h2><p>Share a short update with your Hermes contacts.</p><textarea id="status-text" maxlength="500" placeholder="What would you like to share?"></textarea><button id="post-status" class="primary-btn" type="button">Share update <span>→</span></button><div id="status-feed" class="feature-feed"></div>`);
-  build("communities", `<div class="welcome-symbol">${svg("people", "ico big")}</div><div class="eyebrow">YOUR CIRCLES</div><h2>Communities</h2><p>Create a community space and invite people by their Hermes email.</p><input id="community-name" placeholder="Community name"><textarea id="community-about" placeholder="What is this community about?"></textarea><button id="create-community" class="primary-btn" type="button">Create community <span>→</span></button><div id="community-feed" class="feature-feed"></div>`);
-  build("calls", `<div class="welcome-symbol">${svg("phone", "ico big")}</div><div class="eyebrow">RECENT CONNECTIONS</div><h2>Call history</h2><p>Your recent voice and video calls on this account.</p><div id="call-history-feed" class="feature-feed"></div>`);
+  build("updates", `<div class="tab-head"><h2>Updates</h2><small>Moments that disappear after 24 hours</small></div><div class="status-composer"><textarea id="status-text" rows="1" maxlength="500" placeholder="Share an update…"></textarea><button id="post-status" class="mini-btn strong" type="button">Share</button></div><div id="status-feed" class="list-feed"></div>`);
+  build("communities", `<div class="tab-head"><h2>Communities</h2><small>Your circles, and ones you can join</small></div><div id="community-feed" class="list-feed"></div><button id="community-fab" class="fab" type="button" aria-label="New community">${svg("plus")}</button>`);
+  build("calls", `<div class="tab-head"><h2>Calls</h2><small>Your recent voice and video calls</small></div><div id="call-history-feed" class="list-feed"></div>`);
   $("post-status").onclick = async () => {
     const text = $("status-text").value.trim(); if (!text) return toast("Write something first.");
     try { await addDoc(collection(db, "statuses"), { uid: currentUser.uid, name: currentUser.displayName || "Hermes member", text, createdAt: serverTimestamp(), expiresAt: new Date(Date.now() + 86400000) }); $("status-text").value = ""; toast("Update shared for 24 hours."); loadStatuses(); }
     catch (e) { toast("Could not share update: " + e.message); }
   };
-  wireCommunityPane();
+  $("community-fab").onclick = openNewCommunity;
 }
 function showFeatureTab(tab) {
   const titles = { chats: ["YOUR MESSAGES", "Chats"], updates: ["YOUR MOMENTS", "Updates"], communities: ["YOUR PEOPLE", "Communities"], calls: ["STAY IN TOUCH", "Calls"] };
@@ -2341,21 +2341,25 @@ function addMembersFlow(chat) {
 
 // ---- Communities tab ----
 function communityRow(c, mine, pending) {
-  const row = el("div", "admin-row community-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), actions = el("div", "admin-actions");
-  paintGroupAvatar(av, c); copy.append(el("strong", "", c.name), el("small", "", `${(c.members || []).length} members${c.about ? " · " + c.about : ""}`));
-  row.append(av, copy);
+  const row = el("div", "community-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), actions = el("div", "row-actions");
+  const count = (c.members || []).length;
+  paintGroupAvatar(av, c);
+  const strong = el("strong", "", c.name), small = el("small", "", `${count} member${count === 1 ? "" : "s"}${c.about ? " · " + c.about : ""}`);
+  copy.append(strong, small); row.append(av, copy);
   if (mine) {
-    const chat = nextChat(c.chatId), open = el("button", "mini-btn strong", "Open"), info = el("button", "mini-btn", "Info"); open.type = info.type = "button";
-    open.onclick = () => { const ch = nextChat(c.chatId); if (!ch) return toast("The community chat is loading. Try again in a moment."); goToChats(); setTimeout(() => openChat(ch), 60); };
-    info.onclick = () => { const ch = nextChat(c.chatId); if (!ch) return toast("Loading…"); openGroupInfo(ch); };
-    actions.append(open, info); if (c.ownerId === currentUser.uid) copy.querySelector("small").append(" · Owner");
+    if (c.ownerId === currentUser.uid) strong.append(el("span", "official-tag", "OWNER"));
+    row.classList.add("tappable");
+    row.addEventListener("click", () => { const ch = nextChat(c.chatId); if (!ch) return toast("The community chat is loading. Try again in a moment."); goToChats(); setTimeout(() => openChat(ch), 60); });
+    const info = el("button", "icon-chip"); info.type = "button"; info.setAttribute("aria-label", "Community info"); info.innerHTML = svg("settings");
+    info.addEventListener("click", e => { e.stopPropagation(); const ch = nextChat(c.chatId); if (!ch) return toast("Loading…"); openGroupInfo(ch); });
+    actions.append(info);
   } else {
     const b = el("button", pending ? "mini-btn" : "mini-btn strong", pending ? "Requested" : "Join"); b.type = "button";
-    b.onclick = async () => {
+    b.addEventListener("click", async () => {
       b.disabled = true;
       try { if (pending) { await groupsApi({ action: "cancelRequest", id: c.id }); toast("Request cancelled."); } else { await groupsApi({ action: "requestJoin", id: c.id }); toast("Request sent. The owner will review it."); } loadCommunities(); }
       catch (e) { toast(e.message); b.disabled = false; }
-    };
+    });
     actions.append(b);
   }
   row.append(actions); return row;
@@ -2374,14 +2378,37 @@ async function loadCommunities() {
     others.forEach(c => feed.append(communityRow(c, false, pendingSet.has(c.id))));
   } catch (e) { toast("Communities unavailable: " + e.message); }
 }
-function wireCommunityPane() {
-  $("create-community").onclick = async () => {
-    const name = $("community-name").value.trim(); if (!name) return toast("Enter a community name.");
-    const button = $("create-community"); button.disabled = true;
-    try { await groupsApi({ action: "createCommunity", name, about: $("community-about").value.trim() }); $("community-name").value = ""; $("community-about").value = ""; toast("Community created."); loadCommunities(); }
-    catch (e) { toast(e.message); } finally { button.disabled = false; }
-  };
+document.body.insertAdjacentHTML("beforeend", `
+<dialog id="newcommunity-dialog" class="modal full-page">
+  <div class="page-top"><button class="icon-btn" data-close="newcommunity-dialog" type="button" aria-label="Back">‹</button><span>New community</span><span class="page-top-spacer"></span></div>
+  <div class="page-body">
+    <div class="ng-photo-wrap"><div id="nc-avatar" class="profile-large-avatar">C</div><button id="nc-photo-btn" class="profile-photo-edit" type="button" aria-label="Community photo">${svg("camera")}</button><input id="nc-photo-input" type="file" accept="image/*" hidden></div>
+    <section class="set-section"><h3>Community details</h3>
+      <input id="community-name" class="field" maxlength="60" placeholder="Community name" autocomplete="off">
+      <textarea id="community-about" class="field" maxlength="300" rows="3" placeholder="What is this community about?"></textarea></section>
+    <button id="create-community" class="primary-btn full-width" type="button">Create community <span>→</span></button>
+    <p class="set-note">Anyone can ask to join. You review and accept each request, and you can make other members admins.</p>
+  </div>
+</dialog>`);
+let ncPhotoFile = null;
+function openNewCommunity() {
+  ncPhotoFile = null; $("community-name").value = ""; $("community-about").value = "";
+  paintGroupAvatar($("nc-avatar"), { name: "Community" }); $("nc-avatar").textContent = "C"; openPage($("newcommunity-dialog"));
 }
+$("nc-photo-btn").addEventListener("click", () => $("nc-photo-input").click());
+$("nc-photo-input").addEventListener("change", e => {
+  const file = e.target.files?.[0]; e.target.value = ""; if (!file || !file.type.startsWith("image/")) return;
+  ncPhotoFile = file; const av = $("nc-avatar"); av.style.backgroundImage = `url("${URL.createObjectURL(file)}")`; av.classList.add("has-photo"); av.textContent = "";
+});
+$("create-community").addEventListener("click", async () => {
+  const name = $("community-name").value.trim(); if (!name) { toast("Enter a community name."); return $("community-name").focus(); }
+  const button = $("create-community"); button.disabled = true;
+  try {
+    let photoURL = ""; if (ncPhotoFile) photoURL = await uploadMedia(`groups/${currentUser.uid}/${Date.now()}.jpg`, await squareJpeg(ncPhotoFile, 360), "image/jpeg");
+    const result = await groupsApi({ action: "createCommunity", name, about: $("community-about").value.trim(), photoURL });
+    closePage($("newcommunity-dialog")); toast("Community created."); loadCommunities();
+  } catch (e) { toast(e.status ? e.message : "Could not create the community: " + uploadErrorMessage(e)); } finally { button.disabled = false; }
+});
 
 
 // ---- Group calls: every phone connects to every other phone (voice up to 6, video up to 4) ----
