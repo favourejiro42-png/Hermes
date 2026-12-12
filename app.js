@@ -430,7 +430,7 @@ onAuthStateChanged(auth, async (user) => {
   currentUser = user;
   $("auth-screen").classList.toggle("hidden", !!user);
   $("app-screen").classList.toggle("hidden", !user);
-  if (!user) { unlockApp(); currentProfile = {}; document.body.dataset.theme = "silver"; document.body.classList.remove("is-gold"); if (stopPlanWatch) { stopPlanWatch(); stopPlanWatch = null; } cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
+  if (!user) { if (gcall) leaveGroupCall(true); gcWatchers.forEach(u => { try { u(); } catch {} }); gcWatchers.clear(); gcCalls.clear(); unlockApp(); currentProfile = {}; document.body.dataset.theme = "silver"; document.body.classList.remove("is-gold"); if (stopPlanWatch) { stopPlanWatch(); stopPlanWatch = null; } cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
   setupOneSignal(user).catch(error => console.warn("OneSignal will initialize when notifications are enabled:", error));
   const name = user.displayName || user.email?.split("@")[0] || user.phoneNumber || "Hermes member";
   $("side-name").textContent = name;
@@ -578,6 +578,8 @@ function loadConversations() {
     conversations = snapshot.docs.map(d => ({ id:d.id, ...d.data() }));
     renderConversations();
     syncIncomingCallWatchers();
+    if (activeChat) { const fresh = conversations.find(c => c.id === activeChat.id); if (!fresh) { toast("This chat is no longer available."); closeChat(); } else activeChat = fresh; }
+    if ($("group-dialog")?.open) renderGroupInfo();
   }, (error) => toast("Could not load chats: " + error.message));
 }
 function renderConversations() {
@@ -599,8 +601,9 @@ function renderConversations() {
     row.innerHTML = `<div class="avatar">${initials(name)}</div><div class="row-copy"><strong></strong><small></small></div>`;
     const nameNode = row.querySelector("strong"); nameNode.textContent = name;
     if (c.adminChat && !isAdminUser()) { const tag = el("span", "official-tag", "OFFICIAL"); nameNode.append(tag); }
+    else if (c.communityId) nameNode.append(el("span", "official-tag community-tag", "COMMUNITY"));
     else if (!c.isGroup) getUserDoc(other).then(d => { if (goldActive(d)) nameNode.append(goldMark()); });
-    paintAvatar(row.querySelector(".avatar"), name, c.isGroup ? null : other);
+    if (c.isGroup) paintGroupAvatar(row.querySelector(".avatar"), c); else paintAvatar(row.querySelector(".avatar"), name, other);
     row.querySelector("small").textContent = c.lastMessage || "Start the conversation";
     row.addEventListener("click", () => openChat(c));
     list.appendChild(row);
@@ -637,7 +640,7 @@ function openChat(chat) {
     <header class="chat-header">
       <button id="back-chats" class="hdr-btn mobile-back" type="button" aria-label="Back to chats">${svg("back")}</button>
       <div class="avatar" id="chat-avatar">${initials(name)}</div>
-      <div class="profile-copy"><strong id="chat-contact"></strong><small>${chat.isGroup ? "Group chat" : (chat.adminChat && !isAdminUser() ? "Official support" : "Hermes member")}</small></div>
+      <div class="profile-copy"><strong id="chat-contact"></strong><small>${chat.isGroup ? `${chat.communityId ? "Community" : "Group"} · ${chat.members.length} members` : (chat.adminChat && !isAdminUser() ? "Official support" : "Hermes member")}</small></div>
       <div class="call-actions">
         <button id="voice-call-btn" class="hdr-btn" type="button" title="Voice call" aria-label="Voice call">${svg("phone")}</button>
         <button id="video-call-btn" class="hdr-btn" type="button" title="Video call" aria-label="Video call">${svg("video")}</button>
@@ -677,6 +680,9 @@ function openChat(chat) {
   if (!chat.isGroup) {
     ["chat-avatar", "chat-contact"].forEach(id => { $(id).classList.add("clickable"); $(id).onclick = () => openContactProfile(chat); });
     getUserDoc(otherId).then(d => { if (goldActive(d) && activeChat?.id === chat.id) $("chat-contact")?.append(goldMark()); });
+  } else {
+    paintGroupAvatar($("chat-avatar"), chat);
+    ["chat-avatar", "chat-contact"].forEach(id => { $(id).classList.add("clickable"); $(id).onclick = () => openGroupInfo(nextChat(chat.id) || chat); });
   }
   $("sel-close").onclick = clearSelection;
   $("sel-delete").onclick = deleteSelected;
@@ -684,8 +690,8 @@ function openChat(chat) {
   $("sel-copy").onclick = async () => { const text = selectedNodes().map(n => n._m.text).join("\n"); try { await navigator.clipboard.writeText(text); toast("Copied."); } catch { toast("Could not copy."); } clearSelection(); };
   $("sel-reply").onclick = () => { const n = selectedNodes()[0]; const m = n?._m; if (!m) return; window.hermesReply = { id: n.dataset.id, text: (m.text || m.fileName || (m.voiceUrl ? "Voice note" : "Attachment")).slice(0, 90) }; window.hermesEdit = null; clearSelection(); refreshBanner(); $("message-input").focus(); };
   $("back-chats").addEventListener("click", closeChat);
-  $("voice-call-btn").addEventListener("click", () => startCall(chat, "audio"));
-  $("video-call-btn").addEventListener("click", () => startCall(chat, "video"));
+  $("voice-call-btn").addEventListener("click", () => (chat.isGroup ? startGroupCall(nextChat(chat.id) || chat, "audio") : startCall(chat, "audio")));
+  $("video-call-btn").addEventListener("click", () => (chat.isGroup ? startGroupCall(nextChat(chat.id) || chat, "video") : startCall(chat, "video")));
   $("message-form").addEventListener("submit", sendMessage);
   $("message-input").addEventListener("input", syncComposerButtons);
   $("message-input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(e); } });
@@ -720,10 +726,11 @@ function openChat(chat) {
       if (change.type === "added") {
         if (existing || hiddenIds.has(id)) return;
         const node = buildMessage(id, m);
-        area.insertBefore(node, area.children[change.newIndex] || null);
+        insertByTime(area, node, msgTime(m));
         if (m.senderId === currentUser.uid) ownNew = true;
       } else if (existing) { updateMessageNode(existing, m); }
     });
+    refreshDateSeparators(area);
     if (firstSnapshot || nearBottom || ownNew) area.scrollTop = area.scrollHeight;
     firstSnapshot = false;
   }, error => toast("Messages unavailable: " + error.message));
@@ -768,6 +775,7 @@ function fmtDuration(seconds) {
   return rest ? `${minutes} min ${rest} sec` : `${minutes} min`;
 }
 function callMessageText(m, mine) {
+  if (m.group) return { title: `Group ${m.callMode === "video" ? "video" : "voice"} call`, sub: m.callDuration ? fmtDuration(m.callDuration) : "Ended", bad: false };
   const kind = m.callMode === "video" ? "Video call" : "Voice call";
   if (m.callStatus === "completed") return { title: kind, sub: m.callDuration ? fmtDuration(m.callDuration) : "Connected", bad: false };
   if (m.callStatus === "no-answer") return mine ? { title: kind, sub: "No answer", bad: false } : { title: "Missed " + kind.toLowerCase(), sub: "Tap to call back", bad: true };
@@ -777,6 +785,7 @@ function callMessageText(m, mine) {
 function buildMessage(id, m) {
   const mine = m.senderId === currentUser.uid;
   const wrap = el("div", "message " + (mine ? "mine" : "theirs")); wrap.dataset.id = id; wrap._m = m;
+  if (m.type === "system") { wrap.classList.add("system"); wrap.append(el("div", "system-pill", m.text || "")); return wrap; }
   const meta = el("div", "message-meta");
   const time = el("small", "message-time", messageTime(m));
   wrap._time = time;
@@ -796,6 +805,7 @@ function buildMessage(id, m) {
       bubble.addEventListener("click", () => { if (!selectedIds.size && activeChat) startCall(activeChat, m.callMode === "video" ? "video" : "audio"); });
     }
   } else {
+    if (activeChat?.isGroup && !mine) { const label = el("small", "sender-name", (activeChat.memberNames || {})[m.senderId] || "Member"); label.style.color = senderColor(m.senderId); wrap.append(label); }
     if (m.replyText) wrap.append(el("small", "reply-quote", "↪ " + m.replyText));
     const body = el("div", "message-bubble");
     if (m.text) { wrap._textEl = el("div", "message-text", m.text); body.append(wrap._textEl); }
@@ -904,7 +914,7 @@ async function deleteSelected() {
   if (!ok) return;
   const chatId = activeChat.id;
   clearSelection();
-  others.forEach(n => { hiddenIds.add(n.dataset.id); n.remove(); });
+  others.forEach(n => { hiddenIds.add(n.dataset.id); n.remove(); }); refreshDateSeparators($("messages"));
   if (others.length) saveHidden();
   await Promise.all(mine.map(n => updateDoc(doc(db, "conversations", chatId, "messages", n.dataset.id), {
     deleted: true, text: "", voiceUrl: deleteField(), fileUrl: deleteField(), fileName: deleteField(), fileType: deleteField(),
@@ -1171,7 +1181,7 @@ function resetCallState() {
   callReconnecting = false; cameraFacing = "user"; callOutcomeHint = null;
 }
 async function startCall(chat, mode) {
-  if (activeCallRef || callStarting || incomingCallSnapshot) return toast("A call is already in progress.");
+  if (activeCallRef || callStarting || incomingCallSnapshot || gcall) return toast("A call is already in progress.");
   if (chat.isGroup || chat.members.length !== 2) return toast("Voice and video calls are currently one-to-one only.");
   if (rec) return toast("Finish your voice note before calling.");
   const other = chat.members.find(id => id !== currentUser.uid);
@@ -1345,7 +1355,7 @@ function handleIncomingCallChange(change) {
   const data = change.doc.data();
   const created = data.createdAt?.toMillis?.();
   if (created && Date.now() - created > 60000) return; // abandoned "ringing" document from an old session
-  if (activeCallRef || callStarting || incomingCallSnapshot) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
+  if (activeCallRef || callStarting || incomingCallSnapshot || gcall) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
   incomingCallSnapshot = { ref: change.doc.ref, data };
   callMode = data.mode || "audio";
   showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming", data.callerId);
@@ -1355,7 +1365,7 @@ function handleIncomingCallChange(change) {
 }
 function syncIncomingCallWatchers() {
   if (!currentUser) return;
-  cleanupStaleOutgoing();
+  cleanupStaleOutgoing(); syncGroupCallWatchers();
   const ids = new Set(conversations.map(c => c.id));
   callWatchers.forEach((unsub, id) => { if (!ids.has(id)) { try { unsub(); } catch {} callWatchers.delete(id); } });
   ids.forEach(id => {
@@ -1388,11 +1398,6 @@ function showNewChat() { $("find-result").textContent = ""; $("contact-email").v
 $("new-chat-btn").addEventListener("click", showNewChat);
 $("welcome-new-chat").addEventListener("click", showNewChat);
 
-$("create-group-btn").addEventListener("click", async()=>{
-  const title=prompt("Group name:");if(!title?.trim())return;
-  const emails=prompt("Enter member email addresses, separated by commas:");if(!emails)return;
-  try{const members=[currentUser.uid],memberNames={[currentUser.uid]:currentUser.displayName||currentUser.email.split("@")[0]};for(const email of emails.split(",").map(x=>x.trim().toLowerCase()).filter(Boolean)){const found=await getDocs(query(collection(db,"users"),where("email","==",email)));if(!found.empty){const person=found.docs[0].data();if(person.uid!==currentUser.uid&&!members.includes(person.uid)){members.push(person.uid);memberNames[person.uid]=person.displayName||email.split("@")[0]}}}if(members.length<2)return toast("Add at least one registered Hermes member.");const created=await addDoc(collection(db,"conversations"),{members,memberNames,isGroup:true,name:title.trim(),createdBy:currentUser.uid,lastMessage:"Group created",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});$("new-chat-dialog").close();openChat({id:created.id,members,memberNames,isGroup:true,name:title.trim()});toast("Group chat created.")}catch(e){toast("Could not create group: "+e.message)}
-});
 
 $("find-contact-btn").addEventListener("click", async () => {
   const identifier = $("contact-email").value.trim();
@@ -1440,11 +1445,7 @@ function ensureTabPanes() {
     try { await addDoc(collection(db, "statuses"), { uid: currentUser.uid, name: currentUser.displayName || "Hermes member", text, createdAt: serverTimestamp(), expiresAt: new Date(Date.now() + 86400000) }); $("status-text").value = ""; toast("Update shared for 24 hours."); loadStatuses(); }
     catch (e) { toast("Could not share update: " + e.message); }
   };
-  $("create-community").onclick = async () => {
-    const name = $("community-name").value.trim(), about = $("community-about").value.trim(); if (!name) return toast("Enter a community name.");
-    try { await addDoc(collection(db, "communities"), { name, about, ownerId: currentUser.uid, members: [currentUser.uid], createdAt: serverTimestamp() }); toast("Community created."); loadCommunities(); }
-    catch (e) { toast("Could not create: " + e.message); }
-  };
+  wireCommunityPane();
 }
 function showFeatureTab(tab) {
   const titles = { chats: ["YOUR MESSAGES", "Chats"], updates: ["YOUR MOMENTS", "Updates"], communities: ["YOUR PEOPLE", "Communities"], calls: ["STAY IN TOUCH", "Calls"] };
@@ -1468,7 +1469,6 @@ async function loadCallHistory() {
   } catch (e) { toast("Call history unavailable: " + e.message); }
 }
 async function loadStatuses(){try{const snap=await getDocs(query(collection(db,"statuses"),orderBy("createdAt","desc"),limit(40)));const feed=$("status-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data();if(v.expiresAt?.toDate && v.expiresAt.toDate()<new Date())return;const row=document.createElement("div");row.className="feature-row";row.innerHTML="<strong></strong><p></p>";row.querySelector("strong").textContent=v.name||"Hermes member";row.querySelector("p").textContent=v.text||"";feed.append(row)});if(!feed.children.length)feed.textContent="No recent updates yet."}catch(e){toast("Updates unavailable: "+e.message)}}
-async function loadCommunities(){try{const snap=await getDocs(query(collection(db,"communities"),orderBy("createdAt","desc"),limit(40)));const feed=$("community-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data(),row=document.createElement("div");row.className="feature-row";const title=document.createElement("strong");title.textContent=v.name;const about=document.createElement("p");about.textContent=v.about||"A Hermes community";row.append(title,about);if(!(v.members||[]).includes(currentUser.uid)){const btn=document.createElement("button");btn.textContent="Join";btn.onclick=async()=>{try{await updateDoc(doc(db,"communities",d.id),{members:arrayUnion(currentUser.uid)});toast("Joined community.");loadCommunities()}catch(e){toast(e.message)}};row.append(btn)}else{const joined=document.createElement("small");joined.textContent="Member";row.append(joined)}feed.append(row)});if(!feed.children.length)feed.textContent="No communities yet. Create the first one."}catch(e){toast("Communities unavailable: "+e.message)}}
 // ---- Media storage: Supabase when configured, otherwise Firebase Storage ----
 async function uploadMedia(path, blob, contentType) {
   const base = (SUPABASE_URL || "").replace(/\/$/, "");
@@ -1557,7 +1557,7 @@ async function startRecording() {
   if (rec || !activeChat) return;
   if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) return toast("Voice notes are not supported in this browser.");
   if (!window.isSecureContext) return toast("Voice notes need a secure (HTTPS) connection.");
-  if (activeCallRef || incomingCallSnapshot) return toast("Finish your call before recording a voice note.");
+  if (activeCallRef || incomingCallSnapshot || gcall) return toast("Finish your call before recording a voice note.");
   const chat = activeChat;
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
@@ -1705,6 +1705,8 @@ function closePage(dialog) {
 }
 window.addEventListener("popstate", () => {
   if (ignorePop) { ignorePop = false; return; }
+  const gOverlay = $("gcall-overlay");
+  if (gcall && gOverlay && !gOverlay.classList.contains("hidden") && !gOverlay.classList.contains("minimized")) { minimizeGroupCall(); return; }
   const overlay = $("call-overlay");
   if (overlay && !overlay.classList.contains("hidden") && !overlay.classList.contains("minimized") && overlay.dataset.state !== "incoming") { minimizeCall(); return; }
   const top = pageStack.pop(); if (top?.open) top.close();
@@ -2091,4 +2093,530 @@ async function cleanupStaleOutgoing() { // a call you walked away from (closed t
       snap.forEach(d => { if (!activeCallRef || activeCallRef.id !== d.id) updateDoc(d.ref, { status: "ended", endedAt: serverTimestamp() }).catch(() => {}); });
     } catch {}
   }
+}
+
+// =====================================================================
+// GROUPS, COMMUNITIES, DATE LINES, GROUP CALLS
+// =====================================================================
+async function apiPost(path, payload) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(payload), cache: "no-store" });
+  let data = {}; try { data = await response.json(); } catch {}
+  if (!response.ok) { const error = new Error(data.error || `Request failed (${response.status})`); error.status = response.status; throw error; }
+  return data;
+}
+const groupsApi = payload => apiPost("/api/groups", payload);
+Object.assign(ICONS, { group: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.300"/><path d="M3.500 19c.4-3.200 2.300-5 5.500-5s5.100 1.800 5.500 5M14.500 14.500c3.400-.8 5.700.8 6 3.500"/>', plusUser: '<circle cx="10" cy="8" r="3.500"/><path d="M3.500 20c.5-3.800 3-6 6.500-6s6 2.200 6.500 6M19 8v6M16 11h6"/>' });
+
+// ---- date lines in chats ----
+const msgTime = m => { const t = m?.createdAt; return t?.toMillis ? t.toMillis() : (t?.toDate ? t.toDate().getTime() : Date.now()); };
+function dayLabel(ms) {
+  const d = new Date(ms), now = new Date(), startOf = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((startOf(now) - startOf(d)) / 86400000);
+  if (diff <= 0) return "Today"; if (diff === 1) return "Yesterday";
+  if (diff < 7) return d.toLocaleDateString(undefined, { weekday: "long" });
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
+function refreshDateSeparators(area) {
+  if (!area) return;
+  area.querySelectorAll(":scope > .date-sep").forEach(n => n.remove());
+  let last = "";
+  area.querySelectorAll(":scope > .message").forEach(node => {
+    const ms = msgTime(node._m), key = new Date(ms).toDateString();
+    if (key !== last) { last = key; const sep = el("div", "date-sep"); sep.append(el("span", "", dayLabel(ms))); area.insertBefore(sep, node); }
+  });
+}
+function insertByTime(area, node, ms) { // by time, not by index: hidden or deleted messages can no longer shift the position
+  const nodes = [...area.querySelectorAll(":scope > .message")]; let ref = null;
+  for (let i = nodes.length - 1; i >= 0; i--) { if (msgTime(nodes[i]._m) <= ms) break; ref = nodes[i]; }
+  area.insertBefore(node, ref);
+}
+const senderColor = uid => { let h = 0; for (const ch of String(uid)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 62% 68%)`; };
+function paintGroupAvatar(node, chat) {
+  if (!node) return;
+  node.textContent = initials(chat.name || "Group"); node.classList.remove("has-photo"); node.style.backgroundImage = ""; node.dataset.uid = "";
+  if (chat.photoURL) { node.style.backgroundImage = `url("${chat.photoURL.replace(/"/g, "%22")}")`; node.classList.add("has-photo"); node.textContent = ""; }
+}
+const roleOf = (chat, uid) => (chat.createdBy === uid ? "owner" : (chat.admins || []).includes(uid) ? "admin" : "member");
+const iAmAdmin = chat => roleOf(chat, currentUser.uid) !== "member";
+const iAmOwner = chat => chat.createdBy === currentUser.uid;
+const nextChat = id => conversations.find(c => c.id === id);
+async function openChatWhenReady(id, tries = 25) {
+  for (let i = 0; i < tries; i++) { const c = nextChat(id); if (c) { goToChats(); setTimeout(() => openChat(c), 60); return; } await new Promise(r => setTimeout(r, 200)); }
+  toast("Created. It will appear in your chats in a moment.");
+}
+function goToChats() {
+  $("chats-view").classList.remove("hidden"); $("placeholder-view").classList.add("hidden");
+  document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.tab === "chats"));
+}
+
+// ---- injected pages ----
+document.body.insertAdjacentHTML("beforeend", `
+<dialog id="newgroup-dialog" class="modal full-page">
+  <div class="page-top"><button class="icon-btn" data-close="newgroup-dialog" type="button" aria-label="Back">‹</button><span>New group</span><span class="page-top-spacer"></span></div>
+  <div class="page-body">
+    <div class="ng-photo-wrap"><div id="ng-avatar" class="profile-large-avatar">G</div><button id="ng-photo-btn" class="profile-photo-edit" type="button" aria-label="Group photo">${svg("camera")}</button><input id="ng-photo-input" type="file" accept="image/*" hidden></div>
+    <section class="set-section"><h3>Group details</h3>
+      <input id="ng-name" class="field" maxlength="60" placeholder="Group name" autocomplete="off">
+      <textarea id="ng-about" class="field" maxlength="200" rows="2" placeholder="What is this group about? (optional)"></textarea></section>
+    <section class="set-section"><h3>Add people <span id="ng-count" class="count-chip">0</span></h3>
+      <div id="ng-contacts" class="pick-list"></div>
+      <div class="inline-form"><input id="ng-email" class="field" type="email" placeholder="Add by email" autocomplete="off"><button id="ng-email-add" class="mini-btn strong" type="button">Add</button></div>
+      <div id="ng-emails" class="chip-row"></div></section>
+    <button id="ng-create" class="primary-btn full-width" type="button">Create group <span>→</span></button>
+    <p class="set-note">You will be the owner. You can make other people admins afterwards.</p>
+  </div>
+</dialog>
+
+<dialog id="group-dialog" class="modal full-page">
+  <div class="page-top"><button class="icon-btn" data-close="group-dialog" type="button" aria-label="Back">‹</button><span id="group-top-title">Group info</span><span class="page-top-spacer"></span></div>
+  <div class="page-body" id="group-body"></div>
+</dialog>
+
+<div id="gcall-banner" class="gcall-banner hidden"><div class="gb-copy"><strong id="gb-title"></strong><small id="gb-sub"></small></div><button id="gb-join" class="mini-btn strong" type="button">Join</button><button id="gb-dismiss" class="mini-btn" type="button">Dismiss</button></div>
+
+<section id="gcall-overlay" class="gcall-overlay hidden" aria-label="Group call">
+  <div class="gcall-top"><button id="gcall-min" class="call-min static" type="button" aria-label="Minimize">${svg("down")}</button><div><strong id="gcall-title">Group call</strong><small id="gcall-status">Connecting…</small></div></div>
+  <div id="gcall-grid" class="gcall-grid" data-count="1"></div>
+  <div class="gcall-controls">
+    <div class="cc"><button id="gcall-mute" class="call-control" type="button" aria-label="Mute"><span class="ico-slot">${svg("mic")}</span></button><small>Mute</small></div>
+    <div class="cc cc-video"><button id="gcall-cam" class="call-control" type="button" aria-label="Camera"><span class="ico-slot">${svg("video")}</span></button><small>Camera</small></div>
+    <div class="cc cc-video"><button id="gcall-flip" class="call-control" type="button" aria-label="Flip camera"><span class="ico-slot">${svg("flip")}</span></button><small>Flip</small></div>
+    <div class="cc"><button id="gcall-speaker" class="call-control" type="button" aria-label="Sound"><span class="ico-slot">${svg("speaker")}</span></button><small>Sound</small></div>
+    <div class="cc"><button id="gcall-leave" class="call-control end-call" type="button" aria-label="Leave call"><span class="ico-slot">${svg("phone-end")}</span></button><small>Leave</small></div>
+  </div>
+</section>
+<div id="gcall-pill" class="call-pill hidden"><button id="gcall-pill-open" type="button"><span class="pill-dot"></span><strong id="gcall-pill-name"></strong><span id="gcall-pill-status"></span></button><button id="gcall-pill-end" type="button" aria-label="Leave call">${svg("phone-end")}</button></div>
+`);
+
+// ---- people picker helpers ----
+function myContacts(exclude = []) {
+  const out = [], seen = new Set(exclude);
+  conversations.filter(c => !c.isGroup && !c.adminChat).forEach(c => {
+    const other = c.members.find(id => id !== currentUser.uid);
+    if (other && !seen.has(other)) { seen.add(other); out.push({ uid: other, name: c.memberNames?.[other] || "Hermes contact" }); }
+  });
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+function contactChecklist(container, exclude, onChange) {
+  container.innerHTML = "";
+  const people = myContacts(exclude);
+  if (!people.length) { container.append(el("p", "set-note", "No contacts to pick from yet. Add people by email below.")); }
+  people.forEach(p => {
+    const row = el("label", "pick-row"), av = el("div", "avatar"), name = el("span", "", p.name), box = el("input"); box.type = "checkbox"; box.value = p.uid; box.className = "switch";
+    paintAvatar(av, p.name, p.uid); row.append(av, name, box); container.append(row); box.addEventListener("change", onChange);
+  });
+}
+const checkedUids = container => [...container.querySelectorAll("input:checked")].map(i => i.value);
+function emailChips(input, addBtn, holder, onChange) {
+  const emails = [];
+  const paint = () => { holder.innerHTML = ""; emails.forEach((e, i) => { const chip = el("span", "chip", e); const x = el("button", "chip-x", "×"); x.type = "button"; x.addEventListener("click", () => { emails.splice(i, 1); paint(); onChange(); }); chip.append(x); holder.append(chip); }); };
+  addBtn.addEventListener("click", () => {
+    const v = input.value.trim().toLowerCase(); if (!v) return;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast("That email does not look right.");
+    if (!emails.includes(v)) emails.push(v); input.value = ""; paint(); onChange();
+  });
+  return { emails, reset() { emails.length = 0; paint(); } };
+}
+
+// ---- create a group ----
+let ngPhotoFile = null, ngChips = null;
+function ngUpdateCount() { $("ng-count").textContent = String(checkedUids($("ng-contacts")).length + ngChips.emails.length); }
+ngChips = emailChips($("ng-email"), $("ng-email-add"), $("ng-emails"), ngUpdateCount);
+function openNewGroup() {
+  ngPhotoFile = null; $("ng-name").value = ""; $("ng-about").value = ""; $("ng-email").value = ""; ngChips.reset();
+  paintGroupAvatar($("ng-avatar"), { name: "Group" }); $("ng-avatar").textContent = "G";
+  contactChecklist($("ng-contacts"), [], ngUpdateCount); ngUpdateCount(); openPage($("newgroup-dialog"));
+}
+$("create-group-btn").addEventListener("click", () => { $("new-chat-dialog").close(); openNewGroup(); });
+$("ng-photo-btn").addEventListener("click", () => $("ng-photo-input").click());
+$("ng-photo-input").addEventListener("change", e => {
+  const file = e.target.files?.[0]; e.target.value = ""; if (!file || !file.type.startsWith("image/")) return;
+  ngPhotoFile = file; const url = URL.createObjectURL(file); const av = $("ng-avatar"); av.style.backgroundImage = `url("${url}")`; av.classList.add("has-photo"); av.textContent = "";
+});
+$("ng-create").addEventListener("click", async () => {
+  const name = $("ng-name").value.trim(); if (!name) { toast("Give the group a name."); return $("ng-name").focus(); }
+  const button = $("ng-create"); button.disabled = true;
+  try {
+    let photoURL = "";
+    if (ngPhotoFile) photoURL = await uploadMedia(`groups/${currentUser.uid}/${Date.now()}.jpg`, await squareJpeg(ngPhotoFile, 360), "image/jpeg");
+    const result = await groupsApi({ action: "createGroup", name, about: $("ng-about").value.trim(), photoURL, uids: checkedUids($("ng-contacts")), emails: ngChips.emails });
+    closePage($("newgroup-dialog"));
+    toast(result.notFound?.length ? `Group created. No Hermes account for: ${result.notFound.join(", ")}` : "Group created.");
+    openChatWhenReady(result.id);
+  } catch (error) { toast(error.status ? error.message : "Could not create the group: " + (uploadErrorMessage ? uploadErrorMessage(error) : error.message)); }
+  finally { button.disabled = false; }
+});
+
+// ---- group / community info page ----
+const communityCache = new Map();
+async function loadCommunityDoc(id) { const snap = await getDoc(doc(db, "communities", id)); return snap.exists() ? { id, ...snap.data() } : null; }
+function openGroupInfo(chat) { if (!chat?.isGroup) return; renderGroupInfo(chat.id); openPage($("group-dialog")); }
+async function renderGroupInfo(id = activeChat?.id) {
+  const chat = nextChat(id); const body = $("group-body"); if (!chat || !body) return;
+  const admin = iAmAdmin(chat), owner = iAmOwner(chat), isCommunity = !!chat.communityId;
+  $("group-top-title").textContent = isCommunity ? "Community info" : "Group info";
+  body.innerHTML = `
+    <div class="contact-hero"><div class="ng-photo-wrap small"><div id="gi-avatar" class="profile-large-avatar"></div>${admin ? `<button id="gi-photo-btn" class="profile-photo-edit" type="button" aria-label="Change photo">${svg("camera")}</button><input id="gi-photo-input" type="file" accept="image/*" hidden>` : ""}</div>
+      <h2 id="gi-name"></h2><small id="gi-sub"></small><p id="gi-about" class="contact-about"></p></div>
+    <div class="contact-actions"><button id="gi-msg" type="button"><span>${svg("send")}</span>Message</button><button id="gi-voice" type="button"><span>${svg("phone")}</span>Voice</button><button id="gi-video" type="button"><span>${svg("video")}</span>Video</button></div>
+    ${admin ? `<section class="set-section"><h3>Edit details</h3><input id="gi-edit-name" class="field" maxlength="60"><textarea id="gi-edit-about" class="field" rows="2" maxlength="${isCommunity ? 300 : 200}" placeholder="Description"></textarea><button id="gi-save" class="mini-btn strong" type="button">Save changes</button></section>` : ""}
+    ${isCommunity && admin ? `<section class="set-section"><h3>Join requests <span id="gi-req-count" class="count-chip">0</span></h3><div id="gi-requests" class="admin-list"></div></section>` : ""}
+    <section class="set-section"><h3>Members <span class="count-chip">${chat.members.length}</span></h3>
+      ${admin ? `<button id="gi-add" class="outline-btn full-width" type="button">${svg("plusUser")} Add members</button>` : ""}
+      <div id="gi-members" class="admin-list"></div></section>
+    <section class="set-section"><button id="gi-leave" class="profile-signout" type="button">${isCommunity ? "Leave community" : "Leave group"}</button>
+      ${owner ? `<button id="gi-delete" class="profile-signout danger-solid" type="button">${isCommunity ? "Delete community" : "Delete group"}</button>` : ""}</section>`;
+  paintGroupAvatar($("gi-avatar"), chat); $("gi-name").textContent = chat.name || "Group";
+  $("gi-sub").textContent = `${isCommunity ? "Community" : "Group"} · ${chat.members.length} member${chat.members.length === 1 ? "" : "s"}`;
+  $("gi-about").textContent = chat.about || (isCommunity ? "No description yet." : "No description yet.");
+  $("gi-msg").onclick = () => { closePage($("group-dialog")); if (activeChat?.id !== chat.id) setTimeout(() => openChat(chat), 60); };
+  $("gi-voice").onclick = () => { closePage($("group-dialog")); setTimeout(() => startGroupCall(nextChat(chat.id) || chat, "audio"), 80); };
+  $("gi-video").onclick = () => { closePage($("group-dialog")); setTimeout(() => startGroupCall(nextChat(chat.id) || chat, "video"), 80); };
+  if (admin) {
+    $("gi-edit-name").value = chat.name || ""; $("gi-edit-about").value = chat.about || "";
+    $("gi-save").onclick = async () => { try { await groupsApi({ action: "updateGroup", id: chat.id, name: $("gi-edit-name").value, about: $("gi-edit-about").value }); toast("Saved."); } catch (e) { toast(e.message); } };
+    $("gi-photo-btn").onclick = () => $("gi-photo-input").click();
+    $("gi-photo-input").onchange = async e => {
+      const file = e.target.files?.[0]; e.target.value = ""; if (!file || !file.type.startsWith("image/")) return;
+      try { toast("Updating photo…"); const url = await uploadMedia(`groups/${currentUser.uid}/${Date.now()}.jpg`, await squareJpeg(file, 360), "image/jpeg"); await groupsApi({ action: "updateGroup", id: chat.id, photoURL: url }); toast("Photo updated."); }
+      catch (err) { toast(err.status ? err.message : "Photo not updated: " + uploadErrorMessage(err)); }
+    };
+    $("gi-add").onclick = () => addMembersFlow(chat);
+  }
+  const list = $("gi-members");
+  const ordered = [...chat.members].sort((a, b) => ({ owner: 0, admin: 1, member: 2 }[roleOf(chat, a)] - { owner: 0, admin: 1, member: 2 }[roleOf(chat, b)]));
+  ordered.forEach(uid => {
+    const name = chat.memberNames?.[uid] || "Member", role = roleOf(chat, uid), row = el("div", "admin-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), strong = el("strong", "", uid === currentUser.uid ? `${name} (You)` : name);
+    paintAvatar(av, name, uid); copy.append(strong, el("small", "", role === "owner" ? "Owner" : role === "admin" ? "Admin" : "Member"));
+    getUserDoc(uid).then(d => { if (goldActive(d)) strong.append(goldMark()); });
+    row.append(av, copy);
+    if (admin && uid !== currentUser.uid && role !== "owner") {
+      const actions = el("div", "admin-actions");
+      if (role === "member") { const b = el("button", "mini-btn", "Make admin"); b.type = "button"; b.onclick = () => memberAction({ action: "setAdmin", id: chat.id, uid, admin: true }, "They are now an admin."); actions.append(b); }
+      if (role === "admin" && owner) { const b = el("button", "mini-btn", "Remove admin"); b.type = "button"; b.onclick = () => memberAction({ action: "setAdmin", id: chat.id, uid, admin: false }, "Admin role removed."); actions.append(b); }
+      if (role === "member" || owner) { const b = el("button", "mini-btn danger", "Remove"); b.type = "button"; b.onclick = async () => { if (await askConfirm(`Remove ${name}?`, `${name} will no longer be able to see this ${isCommunity ? "community" : "group"}.`, "Remove")) memberAction({ action: "removeMember", id: chat.id, uid }, `${name} removed.`); }; actions.append(b); }
+      row.append(actions);
+    }
+    list.append(row);
+  });
+  $("gi-leave").onclick = async () => {
+    if (!(await askConfirm(isCommunity ? "Leave this community?" : "Leave this group?", owner ? "You are the owner. Ownership passes to another admin or member." : "You will stop receiving messages from it.", "Leave"))) return;
+    try { await groupsApi({ action: "leave", id: chat.id }); closePage($("group-dialog")); toast("You left."); } catch (e) { toast(e.message); }
+  };
+  if (owner) $("gi-delete").onclick = async () => {
+    if (!(await askConfirm(isCommunity ? "Delete this community?" : "Delete this group?", `This permanently deletes ${isCommunity ? "the community, its chat room and every message" : "the group and every message"} for everyone. It cannot be undone.`, "Delete for everyone"))) return;
+    try { await groupsApi(isCommunity ? { action: "deleteCommunity", id: chat.communityId } : { action: "deleteGroup", id: chat.id }); closePage($("group-dialog")); toast("Deleted."); } catch (e) { toast(e.message); }
+  };
+  if (isCommunity && admin) renderJoinRequests(chat);
+}
+async function memberAction(payload, doneText) { try { await groupsApi(payload); toast(doneText); } catch (e) { toast(e.message); } }
+async function renderJoinRequests(chat) {
+  const box = $("gi-requests"); if (!box) return;
+  try {
+    const snap = await getDocs(collection(db, "communities", chat.communityId, "requests")); box.innerHTML = ""; $("gi-req-count").textContent = String(snap.size);
+    if (!snap.size) return box.append(el("p", "set-note", "No requests right now."));
+    snap.forEach(d => {
+      const r = d.data(), row = el("div", "admin-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), actions = el("div", "admin-actions");
+      paintAvatar(av, r.name || "Member", r.uid); copy.append(el("strong", "", r.name || "Member"), el("small", "", "Wants to join"));
+      const yes = el("button", "mini-btn strong", "Accept"), no = el("button", "mini-btn", "Decline"); yes.type = no.type = "button";
+      yes.onclick = async () => { yes.disabled = no.disabled = true; try { await groupsApi({ action: "reviewRequest", id: chat.communityId, uid: r.uid, accept: true }); toast(`${r.name || "Member"} joined.`); renderJoinRequests(chat); } catch (e) { toast(e.message); yes.disabled = no.disabled = false; } };
+      no.onclick = async () => { yes.disabled = no.disabled = true; try { await groupsApi({ action: "reviewRequest", id: chat.communityId, uid: r.uid, accept: false }); renderJoinRequests(chat); } catch (e) { toast(e.message); yes.disabled = no.disabled = false; } };
+      actions.append(yes, no); row.append(av, copy, actions); box.append(row);
+    });
+  } catch (e) { box.textContent = "Requests unavailable: " + e.message; }
+}
+function addMembersFlow(chat) {
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card pick-card");
+  card.innerHTML = `<h3>Add members</h3><div id="am-list" class="pick-list"></div><div class="inline-form"><input id="am-email" class="field" type="email" placeholder="Add by email"><button id="am-email-add" class="mini-btn strong" type="button">Add</button></div><div id="am-chips" class="chip-row"></div><div class="confirm-actions"><button type="button" class="confirm-cancel">Cancel</button><button type="button" class="confirm-ok primary">Add</button></div>`;
+  overlay.append(card); topHost().append(overlay);
+  const chips = emailChips(card.querySelector("#am-email"), card.querySelector("#am-email-add"), card.querySelector("#am-chips"), () => {});
+  contactChecklist(card.querySelector("#am-list"), chat.members, () => {});
+  card.querySelector(".confirm-cancel").onclick = () => overlay.remove();
+  card.querySelector(".confirm-ok").onclick = async () => {
+    const uids = checkedUids(card.querySelector("#am-list")); if (!uids.length && !chips.emails.length) return toast("Choose someone to add.");
+    try { const r = await groupsApi({ action: "addMembers", id: chat.id, uids, emails: chips.emails }); overlay.remove(); toast(r.notFound?.length ? `Added ${r.added}. No account for: ${r.notFound.join(", ")}` : `Added ${r.added}.`); } catch (e) { toast(e.message); }
+  };
+}
+
+// ---- Communities tab ----
+function communityRow(c, mine, pending) {
+  const row = el("div", "admin-row community-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), actions = el("div", "admin-actions");
+  paintGroupAvatar(av, c); copy.append(el("strong", "", c.name), el("small", "", `${(c.members || []).length} members${c.about ? " · " + c.about : ""}`));
+  row.append(av, copy);
+  if (mine) {
+    const chat = nextChat(c.chatId), open = el("button", "mini-btn strong", "Open"), info = el("button", "mini-btn", "Info"); open.type = info.type = "button";
+    open.onclick = () => { const ch = nextChat(c.chatId); if (!ch) return toast("The community chat is loading. Try again in a moment."); goToChats(); setTimeout(() => openChat(ch), 60); };
+    info.onclick = () => { const ch = nextChat(c.chatId); if (!ch) return toast("Loading…"); openGroupInfo(ch); };
+    actions.append(open, info); if (c.ownerId === currentUser.uid) copy.querySelector("small").append(" · Owner");
+  } else {
+    const b = el("button", pending ? "mini-btn" : "mini-btn strong", pending ? "Requested" : "Join"); b.type = "button";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { if (pending) { await groupsApi({ action: "cancelRequest", id: c.id }); toast("Request cancelled."); } else { await groupsApi({ action: "requestJoin", id: c.id }); toast("Request sent. The owner will review it."); } loadCommunities(); }
+      catch (e) { toast(e.message); b.disabled = false; }
+    };
+    actions.append(b);
+  }
+  row.append(actions); return row;
+}
+async function loadCommunities() {
+  const feed = $("community-feed"); if (!feed || !currentUser) return;
+  try {
+    const snap = await getDocs(query(collection(db, "communities"), orderBy("createdAt", "desc"), limit(40)));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() })), mine = all.filter(c => (c.members || []).includes(currentUser.uid)), others = all.filter(c => !(c.members || []).includes(currentUser.uid));
+    const pendingSet = new Set();
+    await Promise.all(others.map(async c => { try { if ((await getDoc(doc(db, "communities", c.id, "requests", currentUser.uid))).exists()) pendingSet.add(c.id); } catch {} }));
+    feed.innerHTML = "";
+    if (mine.length) { feed.append(el("h3", "feed-title", "Your communities")); mine.forEach(c => feed.append(communityRow(c, true))); }
+    feed.append(el("h3", "feed-title", "Discover"));
+    if (!others.length) feed.append(el("p", "set-note", "Nothing to discover yet. Create the first community!"));
+    others.forEach(c => feed.append(communityRow(c, false, pendingSet.has(c.id))));
+  } catch (e) { toast("Communities unavailable: " + e.message); }
+}
+function wireCommunityPane() {
+  $("create-community").onclick = async () => {
+    const name = $("community-name").value.trim(); if (!name) return toast("Enter a community name.");
+    const button = $("create-community"); button.disabled = true;
+    try { await groupsApi({ action: "createCommunity", name, about: $("community-about").value.trim() }); $("community-name").value = ""; $("community-about").value = ""; toast("Community created."); loadCommunities(); }
+    catch (e) { toast(e.message); } finally { button.disabled = false; }
+  };
+}
+
+
+// ---- Group calls: every phone connects to every other phone (voice up to 6, video up to 4) ----
+const GC_CAP = { audio: 6, video: 4 }, GC_BEAT_MS = 20000, GC_STALE_MS = 60000;
+let gcall = null, gcWatchers = new Map(), gcCalls = new Map(), gcDismissed = new Set(), gcBanner = null, gcRingTimer = null;
+const liveParticipants = d => (d.participants || []).filter(p => p === currentUser.uid || (d.beats?.[p] || 0) > Date.now() - GC_STALE_MS);
+const linkRefOf = (callRef, from, to) => doc(collection(callRef, "links"), `${from}__${to}`);
+
+async function findLiveGroupCall(chatId) {
+  try {
+    const snap = await getDocs(query(collection(db, "conversations", chatId, "groupCalls"), where("status", "==", "active")));
+    return snap.docs.map(d => ({ id: d.id, ...d.data() })).find(c => liveParticipants(c).length > 0) || null;
+  } catch { return null; }
+}
+const callBusy = () => !!(gcall || activeCallRef || incomingCallSnapshot || callStarting);
+async function startGroupCall(chat, mode) {
+  if (!chat?.isGroup) return;
+  if (callBusy()) return toast("Finish your current call first.");
+  if (rec) return toast("Finish your voice note first.");
+  prepareAudioContext();
+  try {
+    const existing = await findLiveGroupCall(chat.id);
+    if (existing) return joinGroupCall(chat, existing); // a call is already running here: join it
+    const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(mode)]);
+    const callRef = doc(collection(db, "conversations", chat.id, "groupCalls")), now = Date.now();
+    await setDoc(callRef, { mode: media.mode, startedBy: currentUser.uid, status: "active", participants: [currentUser.uid], beats: { [currentUser.uid]: now }, startedAt: now });
+    beginGroupCall(chat, callRef, media, { mode: media.mode, startedAt: now }, false);
+  } catch (error) { toast(error.message || "Could not start the call."); }
+}
+async function joinGroupCall(chat, callDoc) {
+  if (callBusy()) return toast("Finish your current call first.");
+  const cap = GC_CAP[callDoc.mode] || 6;
+  if (liveParticipants(callDoc).length >= cap) return toast(`This call is full (${cap} people).`);
+  prepareAudioContext(); stopGroupRing();
+  try {
+    const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(callDoc.mode)]);
+    await beginGroupCall(chat, doc(db, "conversations", chat.id, "groupCalls", callDoc.id), media, callDoc, true);
+  } catch (error) { toast(error.message || "Could not join the call."); }
+}
+async function beginGroupCall(chat, callRef, media, callDoc, joining) {
+  const me = currentUser.uid;
+  gcall = { chat, callRef, mode: callDoc.mode || media.mode, local: media.stream, peers: new Map(), unsubs: [], startedAt: callDoc.startedAt || Date.now(), peak: 1, facing: "user", ended: false, speakerOff: false };
+  showGroupCallUi();
+  gcall.unsubs.push(onSnapshot(callRef, snap => onGroupCallDoc(snap.data()), () => {}));
+  gcall.unsubs.push(onSnapshot(query(collection(callRef, "links"), where("to", "==", me)), snap => snap.docChanges().forEach(ch => { if (ch.type !== "removed") handleLinkDoc(ch.doc.data()); }), () => {}));
+  if (joining) {
+    try { await updateDoc(callRef, { participants: arrayUnion(me), [`beats.${me}`]: Date.now() }); }
+    catch (error) { toast(error.code === "permission-denied" ? `This call is full (${GC_CAP[gcall.mode] || 6} people).` : "Could not join: " + error.message); return leaveGroupCall(true); }
+  }
+  gcall.beat = setInterval(() => updateDoc(callRef, { [`beats.${me}`]: Date.now() }).catch(() => {}), GC_BEAT_MS);
+  gcall.clock = setInterval(updateGroupStatus, 1000); updateGroupStatus(); keepScreenAwake();
+}
+function onGroupCallDoc(data) {
+  const g = gcall; if (!g || g.ended) return;
+  if (!data || data.status === "ended") { toast("The call ended."); return leaveGroupCall(true); }
+  const me = currentUser.uid, live = liveParticipants(data).filter(p => p !== me);
+  g.peak = Math.max(g.peak, live.length + 1);
+  if ((data.participants || []).includes(me)) live.forEach(uid => { if (!g.peers.has(uid) && me > uid) createOfferTo(uid); }); // the greater uid always makes the offer
+  [...g.peers.keys()].forEach(uid => { if (!live.includes(uid)) dropPeer(uid); });
+  g.live = live; renderGroupTiles(live); updateGroupStatus();
+}
+function makePeer(uid, role) {
+  const g = gcall, me = currentUser.uid, pc = new RTCPeerConnection(rtcConfig);
+  const p = { uid, pc, role, stream: new MediaStream(), queue: [], canSend: role === "answerer", remoteList: [], added: 0, offerSdp: "", connected: false, answered: false };
+  const ref = () => role === "offerer" ? linkRefOf(g.callRef, me, uid) : linkRefOf(g.callRef, uid, me), field = role === "offerer" ? "fromCandidates" : "toCandidates";
+  p.ref = ref; p.push = c => updateDoc(ref(), { [field]: arrayUnion(c) }).catch(() => {});
+  g.local.getTracks().forEach(track => pc.addTrack(track, g.local));
+  pc.ontrack = event => { if (!p.stream.getTracks().includes(event.track)) p.stream.addTrack(event.track); attachTile(uid); event.track.onunmute = () => attachTile(uid); };
+  pc.onicecandidate = event => { if (!event.candidate) return; const c = JSON.parse(JSON.stringify(event.candidate.toJSON())); if (p.canSend) p.push(c); else p.queue.push(c); };
+  pc.onconnectionstatechange = () => { p.connected = pc.connectionState === "connected"; setTileStatus(uid, pc.connectionState); updateGroupStatus(); };
+  p.timer = setTimeout(() => { if (!p.connected) setTileStatus(uid, "failed"); }, 25000);
+  g.peers.set(uid, p); return p;
+}
+async function processPeerCandidates(p) {
+  if (!p.pc.remoteDescription) return;
+  while (p.added < p.remoteList.length) { const c = p.remoteList[p.added++]; try { await p.pc.addIceCandidate(new RTCIceCandidate(c)); } catch {} }
+}
+async function createOfferTo(uid) {
+  const g = gcall, p = makePeer(uid, "offerer");
+  try {
+    const offer = await p.pc.createOffer(); await p.pc.setLocalDescription(offer); p.offerSdp = offer.sdp;
+    if (gcall !== g || g.peers.get(uid) !== p) return;
+    await setDoc(p.ref(), { from: currentUser.uid, to: uid, offer: { type: offer.type, sdp: offer.sdp }, fromCandidates: [], toCandidates: [], createdAt: Date.now() });
+    p.canSend = true; p.queue.splice(0).forEach(p.push);
+    p.unsub = onSnapshot(p.ref(), async snap => {
+      const d = snap.data(); if (!d || gcall !== g || g.peers.get(uid) !== p) return;
+      p.remoteList = d.toCandidates || [];
+      if (d.answer && !p.answered) { p.answered = true; try { await p.pc.setRemoteDescription(new RTCSessionDescription(d.answer)); } catch { return; } }
+      await processPeerCandidates(p);
+    }, () => {});
+  } catch (error) { console.warn("Group call offer failed:", error); setTileStatus(uid, "failed"); }
+}
+async function handleLinkDoc(data) {
+  const g = gcall; if (!g || g.ended || data.to !== currentUser.uid || !data.offer) return;
+  const uid = data.from; let p = g.peers.get(uid);
+  if (p && p.role === "answerer" && p.offerSdp === data.offer.sdp) { p.remoteList = data.fromCandidates || []; return processPeerCandidates(p); }
+  if (p) dropPeer(uid, true); // they re-joined with a fresh offer
+  p = makePeer(uid, "answerer"); p.offerSdp = data.offer.sdp; p.remoteList = data.fromCandidates || [];
+  try {
+    await p.pc.setRemoteDescription(new RTCSessionDescription(data.offer)); await processPeerCandidates(p);
+    const answer = await p.pc.createAnswer(); await p.pc.setLocalDescription(answer);
+    if (gcall !== g || g.peers.get(uid) !== p) return;
+    await updateDoc(p.ref(), { answer: { type: answer.type, sdp: answer.sdp } });
+  } catch (error) { console.warn("Group call answer failed:", error); setTileStatus(uid, "failed"); }
+}
+function dropPeer(uid, quiet) {
+  const g = gcall, p = g?.peers.get(uid); if (!p) return;
+  clearTimeout(p.timer); try { p.unsub?.(); } catch {}
+  p.pc.ontrack = p.pc.onicecandidate = p.pc.onconnectionstatechange = null; try { p.pc.close(); } catch {}
+  g.peers.delete(uid); if (!quiet) { $("gcall-grid")?.querySelector(`[data-uid="${CSS.escape(uid)}"]`)?.remove(); }
+}
+
+// ---- group call screen ----
+function tileFor(uid, name, local) {
+  const grid = $("gcall-grid"); let tile = grid.querySelector(`[data-uid="${CSS.escape(uid)}"]`);
+  if (tile) return tile;
+  tile = el("div", "gtile"); tile.dataset.uid = uid;
+  const video = el("video"); video.autoplay = true; video.playsInline = true; video.muted = !!local; if (local) video.classList.add("mirror");
+  const av = el("div", "avatar gt-avatar"), label = el("div", "gt-name", local ? "You" : name), status = el("div", "gt-status", local ? "" : "Connecting…");
+  tile.append(video, av, label, status); grid.append(tile); paintAvatar(av, name, uid); return tile;
+}
+function renderGroupTiles(live) {
+  const g = gcall; if (!g) return; const me = currentUser.uid, names = g.chat.memberNames || {};
+  const mine = tileFor(me, currentProfile.displayName || "You", true); const lv = mine.querySelector("video"); if (lv.srcObject !== g.local) lv.srcObject = g.local;
+  const hasVideo = g.local.getVideoTracks().length > 0; mine.classList.toggle("has-video", hasVideo && g.mode === "video");
+  live.forEach(uid => { tileFor(uid, names[uid] || "Member", false); });
+  const want = new Set([me, ...live]);
+  $("gcall-grid").querySelectorAll(".gtile").forEach(t => { if (!want.has(t.dataset.uid)) t.remove(); });
+  $("gcall-grid").dataset.count = String(want.size);
+  $("gcall-overlay").classList.toggle("mode-video", g.mode === "video" && hasVideo);
+}
+function attachTile(uid) {
+  const g = gcall, p = g?.peers.get(uid); if (!p) return; const tile = $("gcall-grid").querySelector(`[data-uid="${CSS.escape(uid)}"]`); if (!tile) return;
+  const video = tile.querySelector("video"); if (video.srcObject !== p.stream) video.srcObject = p.stream; video.muted = g.speakerOff; video.play?.().catch(() => {});
+  tile.classList.toggle("has-video", g.mode === "video" && p.stream.getVideoTracks().length > 0);
+}
+function setTileStatus(uid, state) {
+  const tile = $("gcall-grid")?.querySelector(`[data-uid="${CSS.escape(uid)}"]`); if (!tile) return;
+  const text = state === "connected" ? "" : state === "failed" || state === "disconnected" || state === "closed" ? "Can't connect" : "Connecting…";
+  tile.querySelector(".gt-status").textContent = text;
+}
+function updateGroupStatus() {
+  const g = gcall; if (!g) return;
+  const connected = [...g.peers.values()].filter(p => p.connected).length, count = 1 + (g.live ? g.live.length : 0);
+  const text = `${count} in call · ${fmtTime((Date.now() - g.startedAt) / 1000)}${connected < (count - 1) ? " · connecting…" : ""}`;
+  const status = $("gcall-status"); if (status) status.textContent = text;
+  $("gcall-title").textContent = g.chat.name || "Group call"; $("gcall-pill-name").textContent = g.chat.name || "Group call"; $("gcall-pill-status").textContent = `${count} · ${fmtTime((Date.now() - g.startedAt) / 1000)}`;
+}
+function showGroupCallUi() {
+  const overlay = $("gcall-overlay"); overlay.classList.remove("hidden", "minimized"); $("gcall-pill").classList.add("hidden");
+  $("gcall-grid").innerHTML = ""; $("gcall-mute").classList.remove("active"); $("gcall-cam").classList.remove("active"); $("gcall-speaker").classList.remove("active");
+  setIcon($("gcall-mute").querySelector(".ico-slot"), "mic"); setIcon($("gcall-cam").querySelector(".ico-slot"), "video"); setIcon($("gcall-speaker").querySelector(".ico-slot"), "speaker");
+  overlay.classList.toggle("is-video", gcall.mode === "video");
+  try { history.pushState({ hermesCall: true }, ""); } catch {}
+  renderGroupTiles([]);
+}
+function minimizeGroupCall() { $("gcall-overlay").classList.add("minimized"); $("gcall-pill").classList.remove("hidden"); updateGroupStatus(); }
+function expandGroupCall() { $("gcall-overlay").classList.remove("minimized"); $("gcall-pill").classList.add("hidden"); }
+async function leaveGroupCall(skipRemote) {
+  const g = gcall; if (!g || g.ended) return; g.ended = true;
+  clearInterval(g.beat); clearInterval(g.clock); g.unsubs.forEach(u => { try { u(); } catch {} });
+  [...g.peers.keys()].forEach(uid => dropPeer(uid, true));
+  g.local.getTracks().forEach(t => t.stop()); releaseScreen();
+  $("gcall-overlay").classList.add("hidden"); $("gcall-overlay").classList.remove("minimized"); $("gcall-pill").classList.add("hidden"); $("gcall-grid").innerHTML = "";
+  gcall = null;
+  if (skipRemote === true && !g.chat) return;
+  try {
+    const me = currentUser.uid, snap = await getDoc(g.callRef), d = snap.data();
+    const others = d ? liveParticipants({ ...d, participants: (d.participants || []).filter(p => p !== me) }).filter(p => p !== me) : [];
+    const upd = { participants: arrayRemove(me), [`beats.${me}`]: deleteField() };
+    const last = !others.length; if (last) { upd.status = "ended"; upd.endedAt = Date.now(); }
+    if (d && d.status !== "ended") await updateDoc(g.callRef, upd);
+    if (last && g.peak >= 2 && Date.now() - g.startedAt > 3000) {
+      await addDoc(collection(db, "conversations", g.chat.id, "messages"), { type: "call", group: true, callMode: g.mode, callStatus: "completed", callDuration: Math.round((Date.now() - g.startedAt) / 1000), text: "", senderId: me, createdAt: serverTimestamp() });
+      await setDoc(doc(db, "conversations", g.chat.id), { lastMessage: `Group ${g.mode === "video" ? "video" : "voice"} call`, updatedAt: serverTimestamp() }, { merge: true });
+    }
+  } catch (error) { console.warn("Leaving group call:", error); }
+}
+$("gcall-leave").addEventListener("click", () => leaveGroupCall());
+$("gcall-min").addEventListener("click", minimizeGroupCall);
+$("gcall-pill-open").addEventListener("click", expandGroupCall);
+$("gcall-pill-end").addEventListener("click", () => leaveGroupCall());
+$("gcall-mute").addEventListener("click", () => {
+  const tracks = gcall?.local.getAudioTracks(); if (!tracks?.length) return; const on = !tracks[0].enabled; tracks.forEach(t => (t.enabled = on));
+  $("gcall-mute").classList.toggle("active", !on); setIcon($("gcall-mute").querySelector(".ico-slot"), on ? "mic" : "mic-off");
+});
+$("gcall-cam").addEventListener("click", () => {
+  const tracks = gcall?.local.getVideoTracks(); if (!tracks?.length) return; const on = !tracks[0].enabled; tracks.forEach(t => (t.enabled = on));
+  $("gcall-cam").classList.toggle("active", !on); setIcon($("gcall-cam").querySelector(".ico-slot"), on ? "video" : "video-off");
+});
+$("gcall-speaker").addEventListener("click", () => {
+  const g = gcall; if (!g) return; g.speakerOff = !g.speakerOff;
+  $("gcall-grid").querySelectorAll(".gtile:not(.local) video").forEach(v => { if (v.srcObject !== g.local) v.muted = g.speakerOff; });
+  $("gcall-speaker").classList.toggle("active", g.speakerOff); setIcon($("gcall-speaker").querySelector(".ico-slot"), g.speakerOff ? "speaker-off" : "speaker");
+});
+$("gcall-flip").addEventListener("click", async () => {
+  const g = gcall, old = g?.local.getVideoTracks()[0]; if (!old) return; const next = g.facing === "user" ? "environment" : "user";
+  try {
+    const fresh = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next }, width: { ideal: 640 }, height: { ideal: 480 } } })).getVideoTracks()[0];
+    for (const p of g.peers.values()) { const sender = p.pc.getSenders().find(s => s.track?.kind === "video"); if (sender) await sender.replaceTrack(fresh); }
+    g.local.removeTrack(old); old.stop(); g.local.addTrack(fresh); g.facing = next;
+    const mine = $("gcall-grid").querySelector(`[data-uid="${CSS.escape(currentUser.uid)}"] video`); if (mine) { mine.srcObject = g.local; mine.classList.toggle("mirror", next === "user"); }
+  } catch { toast("Could not switch camera."); }
+});
+window.addEventListener("pagehide", () => { const g = gcall; if (g) { try { updateDoc(g.callRef, { participants: arrayRemove(currentUser.uid) }); } catch {} } });
+
+// ---- "Join call" banner for group calls that are running ----
+function stopGroupRing() { clearTimeout(gcRingTimer); gcRingTimer = null; stopRing(); }
+function refreshGcBanner() {
+  const banner = $("gcall-banner"); if (!banner) return;
+  let pick = null;
+  if (currentUser && !callBusy()) {
+    for (const [chatId, calls] of gcCalls) {
+      const c = calls.find(x => !(x.participants || []).includes(currentUser.uid) && liveParticipants(x).length > 0 && !gcDismissed.has(x.id));
+      if (c) { pick = { chatId, call: c }; break; }
+    }
+  }
+  if (!pick) { banner.classList.add("hidden"); if (gcBanner) { gcBanner = null; stopGroupRing(); } return; }
+  const chat = nextChat(pick.chatId); if (!chat) return;
+  const isNew = !gcBanner || gcBanner.callId !== pick.call.id; gcBanner = { chatId: pick.chatId, callId: pick.call.id, call: pick.call };
+  $("gb-title").textContent = `${chat.name || "Group"} · ${pick.call.mode === "video" ? "Video" : "Voice"} call`;
+  $("gb-sub").textContent = `${liveParticipants(pick.call).length} in the call`;
+  banner.classList.remove("hidden");
+  if (isNew && localStorage.getItem("hermes-ringtone") !== "0") { prepareAudioContext(); startRing("incoming"); clearTimeout(gcRingTimer); gcRingTimer = setTimeout(stopRing, 20000); }
+}
+$("gb-join").addEventListener("click", () => { const b = gcBanner; if (!b) return; const chat = nextChat(b.chatId); stopGroupRing(); $("gcall-banner").classList.add("hidden"); if (chat) joinGroupCall(chat, b.call); });
+$("gb-dismiss").addEventListener("click", () => { if (gcBanner) gcDismissed.add(gcBanner.callId); stopGroupRing(); refreshGcBanner(); });
+setInterval(refreshGcBanner, 15000);
+function syncGroupCallWatchers() {
+  if (!currentUser) return;
+  const ids = new Set(conversations.filter(c => c.isGroup).map(c => c.id));
+  gcWatchers.forEach((unsub, id) => { if (!ids.has(id)) { try { unsub(); } catch {} gcWatchers.delete(id); gcCalls.delete(id); } });
+  ids.forEach(id => {
+    if (gcWatchers.has(id)) return;
+    gcWatchers.set(id, onSnapshot(query(collection(db, "conversations", id, "groupCalls"), where("status", "==", "active")),
+      snap => { gcCalls.set(id, snap.docs.map(d => ({ id: d.id, ...d.data() }))); refreshGcBanner(); }, () => {}));
+  });
 }
