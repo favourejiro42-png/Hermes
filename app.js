@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   doc, setDoc, getDoc, collection, query, where, onSnapshot,
-  addDoc, serverTimestamp, orderBy, getDocs, collectionGroup, updateDoc, arrayUnion, arrayRemove, limit, deleteField
+  addDoc, serverTimestamp, orderBy, getDocs, collectionGroup, updateDoc, arrayUnion, arrayRemove, limit, deleteField, deleteDoc
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_BUCKET } from "/supabase-config.js";
@@ -1437,14 +1437,10 @@ function ensureTabPanes() {
   if (card.dataset.ready) return;
   card.dataset.ready = "1"; card.innerHTML = ""; card.classList.add("tab-card");
   const build = (key, html) => { const pane = el("div", "tab-pane hidden"); pane.dataset.pane = key; pane.innerHTML = html; card.append(pane); tabPanes[key] = pane; };
-  build("updates", `<div class="tab-head"><h2>Updates</h2><small>Moments that disappear after 24 hours</small></div><div class="status-composer"><textarea id="status-text" rows="1" maxlength="500" placeholder="Share an update…"></textarea><button id="post-status" class="mini-btn strong" type="button">Share</button></div><div id="status-feed" class="list-feed"></div>`);
+  build("updates", `<div class="tab-head"><h2>Updates</h2><small>Photos, videos and posters for 24 hours</small></div><div id="status-feed" class="list-feed"></div><button id="status-fab" class="fab" type="button" aria-label="New update">${svg("cam2")}</button>`);
   build("communities", `<div class="tab-head"><h2>Communities</h2><small>Your circles, and ones you can join</small></div><div id="community-feed" class="list-feed"></div><button id="community-fab" class="fab" type="button" aria-label="New community">${svg("plus")}</button>`);
   build("calls", `<div class="tab-head"><h2>Calls</h2><small>Your recent voice and video calls</small></div><div id="call-history-feed" class="list-feed"></div>`);
-  $("post-status").onclick = async () => {
-    const text = $("status-text").value.trim(); if (!text) return toast("Write something first.");
-    try { await addDoc(collection(db, "statuses"), { uid: currentUser.uid, name: currentUser.displayName || "Hermes member", text, createdAt: serverTimestamp(), expiresAt: new Date(Date.now() + 86400000) }); $("status-text").value = ""; toast("Update shared for 24 hours."); loadStatuses(); }
-    catch (e) { toast("Could not share update: " + e.message); }
-  };
+  $("status-fab").onclick = openStatusAdd;
   $("community-fab").onclick = openNewCommunity;
 }
 function showFeatureTab(tab) {
@@ -1468,7 +1464,6 @@ async function loadCallHistory() {
     if (!snap.size) feed.textContent = "No calls yet.";
   } catch (e) { toast("Call history unavailable: " + e.message); }
 }
-async function loadStatuses(){try{const snap=await getDocs(query(collection(db,"statuses"),orderBy("createdAt","desc"),limit(40)));const feed=$("status-feed");if(!feed)return;feed.innerHTML="";snap.forEach(d=>{const v=d.data();if(v.expiresAt?.toDate && v.expiresAt.toDate()<new Date())return;const row=document.createElement("div");row.className="feature-row";row.innerHTML="<strong></strong><p></p>";row.querySelector("strong").textContent=v.name||"Hermes member";row.querySelector("p").textContent=v.text||"";feed.append(row)});if(!feed.children.length)feed.textContent="No recent updates yet."}catch(e){toast("Updates unavailable: "+e.message)}}
 // ---- Media storage: Supabase when configured, otherwise Firebase Storage ----
 async function uploadMedia(path, blob, contentType) {
   const base = (SUPABASE_URL || "").replace(/\/$/, "");
@@ -1705,6 +1700,7 @@ function closePage(dialog) {
 }
 window.addEventListener("popstate", () => {
   if (ignorePop) { ignorePop = false; return; }
+  if (typeof sv !== "undefined" && sv) { closeStatusViewer(); return; }
   const gOverlay = $("gcall-overlay");
   if (gcall && gOverlay && !gOverlay.classList.contains("hidden") && !gOverlay.classList.contains("minimized")) { minimizeGroupCall(); return; }
   const overlay = $("call-overlay");
@@ -2647,3 +2643,165 @@ function syncGroupCallWatchers() {
       snap => { gcCalls.set(id, snap.docs.map(d => ({ id: d.id, ...d.data() }))); refreshGcBanner(); }, () => {}));
   });
 }
+
+// =====================================================================
+// UPDATES (status): photos, videos and text posters that disappear after 24 hours
+// Visible only to the people you chat with (a `viewers` list stored on each update, enforced by firestore.rules).
+// =====================================================================
+const STATUS_BGS = [["#0f6a46", "#062a1d"], ["#7a3cff", "#2a0f6b"], ["#e5484d", "#7a1020"], ["#d99a1f", "#6b4208"], ["#1b8ea6", "#08313b"], ["#c2417b", "#4b0f2d"], ["#475569", "#0f172a"], ["#2f9e44", "#0b3d17"]];
+const SEEN_KEY = "hermes-seen-status", STATUS_TTL = 24 * 3600 * 1000, STATUS_MAX_BYTES = 20 * 1024 * 1024, STATUS_MAX_VIDEO_SECONDS = 60;
+const seenSet = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]")); } catch { return new Set(); } };
+const markSeen = id => { const s = seenSet(); s.add(id); try { localStorage.setItem(SEEN_KEY, JSON.stringify([...s].slice(-500))); } catch {} };
+function timeAgo(ms) { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "Just now"; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); return h < 24 ? `${h} h ago` : "Yesterday"; }
+Object.assign(ICONS, { pencil2: '<path d="M4 20h4L19 9a2.800 2.800 0 0 0-4-4L4 16z"/>', cam2: '<path d="M4 7.500h3L8.600 5h6.800L17 7.500h3V19H4z"/><circle cx="12" cy="13" r="3.500"/>', text2: '<path d="M5 6h14M12 6v13M9 19h6"/>', eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>' });
+
+let statusGroups = [];
+async function loadStatuses() {
+  const list = $("status-feed"); if (!list || !currentUser) return;
+  try {
+    const [mine, others] = await Promise.all([
+      getDocs(query(collection(db, "statuses"), where("uid", "==", currentUser.uid))),
+      getDocs(query(collection(db, "statuses"), where("viewers", "array-contains", currentUser.uid)))
+    ]);
+    const byId = new Map(); [mine, others].forEach(snap => snap.forEach(d => { const v = d.data(); if (Number(v.expiresAtMs) > Date.now()) byId.set(d.id, { id: d.id, ...v }); }));
+    const groups = new Map();
+    [...byId.values()].sort((a, b) => a.createdAtMs - b.createdAtMs).forEach(it => { if (!groups.has(it.uid)) groups.set(it.uid, { uid: it.uid, name: it.name || "Hermes member", items: [] }); groups.get(it.uid).items.push(it); });
+    statusGroups = [...groups.values()]; renderStatusList(groups.get(currentUser.uid));
+  } catch (e) { toast("Updates unavailable: " + e.message); }
+}
+function statusRow(group, mine) {
+  const seen = seenSet(), unseen = !mine && group.items.some(i => !seen.has(i.id));
+  const row = el("div", "status-row tappable"), ring = el("div", "ring" + (mine ? " mine" : unseen ? " unseen" : " seen")), av = el("div", "avatar"), copy = el("div", "admin-copy");
+  ring.append(av); paintAvatar(av, group.name, group.uid);
+  const latest = group.items.length ? group.items[group.items.length - 1].createdAtMs : 0;
+  copy.append(el("strong", "", mine ? "My status" : group.name), el("small", "", group.items.length ? `${group.items.length} update${group.items.length === 1 ? "" : "s"} · ${timeAgo(latest)}` : "Tap to add a status update"));
+  row.append(ring, copy);
+  if (mine) { const add = el("button", "icon-chip", ""); add.type = "button"; add.innerHTML = svg("plus"); add.setAttribute("aria-label", "Add status"); add.addEventListener("click", e => { e.stopPropagation(); openStatusAdd(); }); row.append(add); }
+  row.addEventListener("click", () => { if (group.items.length) openStatusViewer(group, firstUnseenIndex(group, mine)); else openStatusAdd(); });
+  return row;
+}
+const firstUnseenIndex = (group, mine) => { if (mine) return 0; const seen = seenSet(), i = group.items.findIndex(x => !seen.has(x.id)); return i < 0 ? 0 : i; };
+function renderStatusList(mine) {
+  const list = $("status-feed"); list.innerHTML = "";
+  list.append(statusRow(mine || { uid: currentUser.uid, name: currentProfile.displayName || "Me", items: [] }, true));
+  const others = statusGroups.filter(g => g.uid !== currentUser.uid), seen = seenSet();
+  const rank = g => (g.items.some(i => !seen.has(i.id)) ? 0 : 1);
+  others.sort((a, b) => rank(a) - rank(b) || b.items[b.items.length - 1].createdAtMs - a.items[a.items.length - 1].createdAtMs);
+  list.append(el("h3", "feed-title", "Recent updates"));
+  if (!others.length) list.append(el("p", "set-note", "No updates from your contacts yet. When people you chat with post, they show up here for 24 hours."));
+  others.forEach(g => list.append(statusRow(g, false)));
+}
+
+// ---- add an update ----
+document.body.insertAdjacentHTML("beforeend", `
+<input id="status-file" type="file" accept="image/*,video/*" hidden><input id="status-camera" type="file" accept="image/*" capture="environment" hidden>
+<dialog id="status-compose" class="modal full-page status-compose">
+  <div class="sc-top"><button class="icon-btn" id="sc-close" type="button" aria-label="Cancel">×</button><div id="sc-colors" class="sc-colors hidden"></div></div>
+  <div id="sc-stage" class="sc-stage"></div>
+  <div class="sc-bottom"><input id="sc-caption" class="sc-caption" maxlength="300" placeholder="Add a caption…" autocomplete="off"><button id="sc-send" class="sc-send" type="button" aria-label="Share update">${svg("send")}</button></div>
+</dialog>
+<div id="status-viewer" class="status-viewer hidden">
+  <div class="sv-bars" id="sv-bars"></div>
+  <div class="sv-head"><div id="sv-avatar" class="avatar"></div><div class="sv-who"><strong id="sv-name"></strong><small id="sv-time"></small></div><button id="sv-delete" class="sv-btn hidden" type="button" aria-label="Delete">${svg("trash")}</button><button id="sv-close" class="sv-btn" type="button" aria-label="Close">${svg("x")}</button></div>
+  <div id="sv-stage" class="sv-stage"></div>
+  <div id="sv-caption" class="sv-caption"></div>
+  <div id="sv-foot" class="sv-foot hidden"><span>${svg("eye")}</span><b id="sv-views">0</b> views</div>
+  <div class="sv-tap prev" id="sv-prev"></div><div class="sv-tap next" id="sv-next"></div>
+</div>`);
+function openStatusAdd() {
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card add-card");
+  card.innerHTML = `<h3>New update</h3><p>Visible to the people you chat with for 24 hours.</p>
+    <button type="button" class="add-opt" data-k="file"><span>${svg("image")}</span><div><strong>Photo or video</strong><small>From your gallery</small></div></button>
+    <button type="button" class="add-opt" data-k="camera"><span>${svg("cam2")}</span><div><strong>Camera</strong><small>Take a photo</small></div></button>
+    <button type="button" class="add-opt" data-k="text"><span>${svg("text2")}</span><div><strong>Text poster</strong><small>Words on a colour background</small></div></button>
+    <div class="confirm-actions"><button type="button" class="confirm-cancel">Cancel</button></div>`;
+  overlay.append(card); topHost().append(overlay);
+  card.querySelector(".confirm-cancel").onclick = () => overlay.remove(); overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
+  card.querySelectorAll(".add-opt").forEach(b => b.addEventListener("click", () => { overlay.remove(); const k = b.dataset.k; if (k === "file") $("status-file").click(); else if (k === "camera") $("status-camera").click(); else openStatusCompose({ text: true }); }));
+}
+["status-file", "status-camera"].forEach(id => $(id).addEventListener("change", async e => {
+  const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
+  if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) return toast("Choose a photo or a video.");
+  if (file.size > STATUS_MAX_BYTES * (file.type.startsWith("image/") ? 4 : 1)) return toast(file.type.startsWith("video/") ? "That video is too large. The limit is 20 MB (about 30 to 60 seconds)." : "That photo is too large.");
+  if (file.type.startsWith("video/")) { const secs = await videoSeconds(file); if (secs > STATUS_MAX_VIDEO_SECONDS + 1) return toast(`Videos can be up to ${STATUS_MAX_VIDEO_SECONDS} seconds.`); }
+  openStatusCompose({ file });
+}));
+function videoSeconds(file) { return new Promise(resolve => { const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => { URL.revokeObjectURL(v.src); resolve(v.duration || 0); }; v.onerror = () => resolve(0); v.src = URL.createObjectURL(file); }); }
+async function resizeImage(file, max = 1440) {
+  let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("That image could not be read.")); i.src = URL.createObjectURL(file); }); }
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error("Could not process the photo."))), "image/jpeg", 0.85));
+}
+let composeState = null;
+function openStatusCompose(opts) {
+  composeState = { file: opts.file || null, text: !!opts.text, bg: 0, url: null }; const stage = $("sc-stage"); stage.innerHTML = ""; stage.style.background = "#000"; $("sc-caption").value = "";
+  $("sc-colors").classList.toggle("hidden", !opts.text); $("sc-caption").classList.toggle("hidden", !!opts.text);
+  if (opts.text) {
+    const area = el("textarea", "sc-text"); area.maxLength = 220; area.placeholder = "Type an update"; area.id = "sc-text"; stage.append(area); applyBg(0);
+    const row = $("sc-colors"); row.innerHTML = ""; STATUS_BGS.forEach((c, i) => { const b = el("button", "sc-dot"); b.type = "button"; b.style.background = `linear-gradient(135deg,${c[0]},${c[1]})`; b.setAttribute("aria-label", "Colour " + (i + 1)); b.addEventListener("click", () => applyBg(i)); row.append(b); });
+    setTimeout(() => area.focus(), 250);
+  } else {
+    composeState.url = URL.createObjectURL(opts.file);
+    if (opts.file.type.startsWith("video/")) { const v = el("video", "sc-media"); v.src = composeState.url; v.controls = true; v.playsInline = true; v.muted = true; v.autoplay = true; v.loop = true; stage.append(v); }
+    else { const img = el("img", "sc-media"); img.src = composeState.url; img.alt = "Preview"; stage.append(img); }
+  }
+  openPage($("status-compose"));
+}
+function applyBg(i) { composeState.bg = i; const c = STATUS_BGS[i]; $("sc-stage").style.background = `linear-gradient(160deg,${c[0]},${c[1]})`; }
+$("sc-close").addEventListener("click", () => closePage($("status-compose")));
+$("sc-send").addEventListener("click", async () => {
+  if (!composeState) return; const btn = $("sc-send"); btn.disabled = true; const me = currentUser.uid, now = Date.now();
+  try {
+    const base = { uid: me, name: currentProfile.displayName || currentUser.displayName || "Hermes member", createdAt: serverTimestamp(), createdAtMs: now, expiresAtMs: now + STATUS_TTL, viewers: myContacts().map(c => c.uid) };
+    if (composeState.text) {
+      const text = ($("sc-text").value || "").trim(); if (!text) { toast("Type something first."); btn.disabled = false; return; }
+      await addDoc(collection(db, "statuses"), { ...base, kind: "text", text, bg: composeState.bg });
+    } else {
+      toast("Sharing…"); const f = composeState.file, isVideo = f.type.startsWith("video/");
+      const blob = isVideo ? f : await resizeImage(f), type = isVideo ? f.type : "image/jpeg", ext = isVideo ? (f.type.includes("quicktime") ? "mov" : f.type.split("/")[1].split(";")[0] || "mp4") : "jpg";
+      const url = await uploadMedia(`status/${me}/${now}.${ext}`, blob, type);
+      await addDoc(collection(db, "statuses"), { ...base, kind: isVideo ? "video" : "image", mediaUrl: url, caption: $("sc-caption").value.trim() });
+    }
+    closePage($("status-compose")); toast(base.viewers.length ? "Update shared for 24 hours." : "Posted. Start a chat with someone so they can see your updates."); loadStatuses();
+  } catch (e) { toast("Could not share: " + (e.code === "permission-denied" ? "publish the updated firestore.rules." : uploadErrorMessage(e))); }
+  finally { btn.disabled = false; }
+});
+
+// ---- viewer (tap right/left, hold to pause) ----
+let sv = null;
+function openStatusViewer(group, index = 0) {
+  closeStatusViewer(); sv = { group, i: Math.min(index, group.items.length - 1), timer: null, t0: 0, dur: 5000, elapsed: 0, paused: false };
+  $("status-viewer").classList.remove("hidden"); try { history.pushState({ hermesPage: true }, ""); } catch {} showStatusItem();
+}
+function closeStatusViewer() { if (!sv) return; clearInterval(sv.timer); sv = null; $("status-viewer").classList.add("hidden"); $("sv-stage").innerHTML = ""; if ($("status-feed")) loadStatuses(); }
+function showStatusItem() {
+  if (!sv) return; clearInterval(sv.timer); const g = sv.group, item = g.items[sv.i], mine = g.uid === currentUser.uid;
+  const bars = $("sv-bars"); bars.innerHTML = ""; g.items.forEach((_, n) => { const b = el("div", "sv-bar"), f = el("i"); f.style.width = n < sv.i ? "100%" : "0"; b.append(f); bars.append(b); });
+  $("sv-name").textContent = mine ? "My status" : g.name; $("sv-time").textContent = timeAgo(item.createdAtMs); paintAvatar($("sv-avatar"), g.name, g.uid);
+  $("sv-caption").textContent = item.kind === "text" ? "" : (item.caption || ""); $("sv-delete").classList.toggle("hidden", !mine); $("sv-foot").classList.toggle("hidden", !mine);
+  const stage = $("sv-stage"); stage.innerHTML = ""; stage.style.background = "#000"; sv.dur = 5000; sv.elapsed = 0; sv.paused = false; let video = null;
+  if (item.kind === "text") { const c = STATUS_BGS[item.bg || 0]; stage.style.background = `linear-gradient(160deg,${c[0]},${c[1]})`; stage.append(el("div", "sv-text", item.text || "")); }
+  else if (item.kind === "video") { video = el("video", "sv-media"); video.src = item.mediaUrl; video.playsInline = true; video.autoplay = true; video.onloadedmetadata = () => { if (sv && video.duration) sv.dur = Math.min(video.duration, STATUS_MAX_VIDEO_SECONDS) * 1000; }; stage.append(video); video.play?.().catch(() => { video.muted = true; video.play?.().catch(() => {}); }); }
+  else { const img = el("img", "sv-media"); img.src = item.mediaUrl; img.alt = "Update"; stage.append(img); }
+  sv.video = video; sv.t0 = Date.now();
+  sv.timer = setInterval(() => {
+    if (!sv || sv.paused) return; sv.elapsed += 50; const pct = Math.min(100, (sv.elapsed / sv.dur) * 100), fill = $("sv-bars").children[sv.i]?.firstChild; if (fill) fill.style.width = pct + "%";
+    if (sv.elapsed >= sv.dur) nextStatusItem();
+  }, 50);
+  if (!seenSet().has(item.id)) { markSeen(item.id); if (!mine) setDoc(doc(db, "statuses", item.id, "views", currentUser.uid), { uid: currentUser.uid, name: currentProfile.displayName || "Member", at: serverTimestamp() }).catch(() => {}); }
+  if (mine) getDocs(collection(db, "statuses", item.id, "views")).then(s => { if (sv && sv.group.items[sv.i]?.id === item.id) $("sv-views").textContent = String(s.size); }).catch(() => {});
+}
+function nextStatusItem() { if (!sv) return; if (sv.i < sv.group.items.length - 1) { sv.i++; showStatusItem(); } else closeStatusViewer(); }
+function prevStatusItem() { if (!sv) return; if (sv.i > 0) { sv.i--; showStatusItem(); } else { sv.elapsed = 0; showStatusItem(); } }
+$("sv-next").addEventListener("click", nextStatusItem); $("sv-prev").addEventListener("click", prevStatusItem); $("sv-close").addEventListener("click", closeStatusViewer);
+["sv-next", "sv-prev"].forEach(id => { const n = $(id); n.addEventListener("pointerdown", () => { if (sv) { sv.paused = true; sv.video?.pause?.(); } }); ["pointerup", "pointercancel", "pointerleave"].forEach(t => n.addEventListener(t, () => { if (sv) { sv.paused = false; sv.video?.play?.().catch(() => {}); } })); });
+$("sv-delete").addEventListener("click", async () => {
+  if (!sv) return; const item = sv.group.items[sv.i]; sv.paused = true;
+  if (!(await askConfirm("Delete this update?", "It will be removed for everyone.", "Delete"))) { if (sv) sv.paused = false; return; }
+  try { await deleteDoc(doc(db, "statuses", item.id)); sv.group.items.splice(sv.i, 1); if (!sv.group.items.length) closeStatusViewer(); else { if (sv.i >= sv.group.items.length) sv.i = sv.group.items.length - 1; showStatusItem(); } toast("Deleted."); }
+  catch (e) { toast("Could not delete: " + e.message); if (sv) sv.paused = false; }
+});
+
+// Some phones scroll the page when the keyboard opens, which pushed the chat header up. Pin it back.
+if (window.visualViewport) { const reset = () => { if (document.body.classList.contains("chat-open") && (window.scrollY || document.documentElement.scrollTop)) window.scrollTo(0, 0); }; window.visualViewport.addEventListener("scroll", reset); window.visualViewport.addEventListener("resize", reset); }
