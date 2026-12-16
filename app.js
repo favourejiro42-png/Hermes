@@ -430,7 +430,7 @@ onAuthStateChanged(auth, async (user) => {
   currentUser = user;
   $("auth-screen").classList.toggle("hidden", !!user);
   $("app-screen").classList.toggle("hidden", !user);
-  if (!user) { if (gcall) leaveGroupCall(true); gcWatchers.forEach(u => { try { u(); } catch {} }); gcWatchers.clear(); gcCalls.clear(); unlockApp(); currentProfile = {}; document.body.dataset.theme = "silver"; document.body.classList.remove("is-gold"); if (stopPlanWatch) { stopPlanWatch(); stopPlanWatch = null; } cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
+  if (!user) { unreadSubs.forEach(v => { try { v.unsub(); } catch {} }); unreadSubs.clear(); unreadMsgs.clear(); readAt.clear(); readsLoaded = null; if (gcall) leaveGroupCall(true); gcWatchers.forEach(u => { try { u(); } catch {} }); gcWatchers.clear(); gcCalls.clear(); unlockApp(); currentProfile = {}; document.body.dataset.theme = "silver"; document.body.classList.remove("is-gold"); if (stopPlanWatch) { stopPlanWatch(); stopPlanWatch = null; } cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
   setupOneSignal(user).catch(error => console.warn("OneSignal will initialize when notifications are enabled:", error));
   const name = user.displayName || user.email?.split("@")[0] || user.phoneNumber || "Hermes member";
   $("side-name").textContent = name;
@@ -578,7 +578,8 @@ function loadConversations() {
     conversations = snapshot.docs.map(d => ({ id:d.id, ...d.data() }));
     renderConversations();
     syncIncomingCallWatchers();
-    if (activeChat) { const fresh = conversations.find(c => c.id === activeChat.id); if (!fresh) { toast("This chat is no longer available."); closeChat(); } else activeChat = fresh; }
+    if (activeChat) { const fresh = conversations.find(c => c.id === activeChat.id); if (!fresh) { toast("This chat is no longer available."); closeChat(); } else { activeChat = fresh; updateChatExtras(fresh); } }
+    syncUnreadWatchers();
     if ($("group-dialog")?.open) renderGroupInfo();
   }, (error) => toast("Could not load chats: " + error.message));
 }
@@ -586,7 +587,7 @@ function renderConversations() {
   const term = $("chat-search").value.toLowerCase();
   const list = $("conversation-list");
   const filtered = conversations.filter(c => (c.memberNames?.[currentUser.uid === c.members?.[0] ? c.members?.[1] : c.members?.[0]] || c.lastMessage || "").toLowerCase().includes(term));
-  $("chat-count").textContent = conversations.length || "";
+  queueMicrotask(renderUnreadBadges);
   if (!filtered.length) {
     list.innerHTML = `<div class="empty-state compact"><div class="empty-icon">✉</div><strong>${term ? "No matching conversations" : "Your chats will live here"}</strong><p>${term ? "Try another name or message." : "Start a conversation with someone on Hermes."}</p></div>`;
     return;
@@ -597,7 +598,7 @@ function renderConversations() {
     const other = c.members.find(id => id !== currentUser.uid);
     const name = c.isGroup ? (c.name || "Group chat") : (c.memberNames?.[other] || "Hermes contact");
     const row = document.createElement("div");
-    row.className = "chat-row" + (activeChat?.id === c.id ? " selected" : "");
+    row.className = "chat-row" + (activeChat?.id === c.id ? " selected" : ""); row.dataset.id = c.id;
     row.innerHTML = `<div class="avatar">${initials(name)}</div><div class="row-copy"><strong></strong><small></small></div>`;
     const nameNode = row.querySelector("strong"); nameNode.textContent = name;
     if (c.adminChat && !isAdminUser()) { const tag = el("span", "official-tag", "OFFICIAL"); nameNode.append(tag); }
@@ -619,7 +620,7 @@ function closeChat() {
   cancelRecording(); selectedIds.clear(); window.hermesEdit = null;
   stopAllVoice();
   if (stopMessages) { stopMessages(); stopMessages = null; }
-  activeChat = null;
+  const closedId = activeChat?.id; activeChat = null; if (closedId) subscribeUnread(closedId);
   window.hermesReply = null;
   $("chats-view").classList.remove("chat-open");
   document.body.classList.remove("chat-open");
@@ -640,10 +641,11 @@ function openChat(chat) {
     <header class="chat-header">
       <button id="back-chats" class="hdr-btn mobile-back" type="button" aria-label="Back to chats">${svg("back")}</button>
       <div class="avatar" id="chat-avatar">${initials(name)}</div>
-      <div class="profile-copy"><strong id="chat-contact"></strong><small>${chat.isGroup ? `${chat.communityId ? "Community" : "Group"} · ${chat.members.length} members` : (chat.adminChat && !isAdminUser() ? "Official support" : "Hermes member")}</small></div>
+      <div class="profile-copy"><strong id="chat-contact"></strong><small id="chat-sub">${chat.isGroup ? `${chat.communityId ? "Community" : "Group"} · ${chat.members.length} members` : (chat.adminChat && !isAdminUser() ? "Official support" : "Hermes member")}</small></div>
       <div class="call-actions">
         <button id="voice-call-btn" class="hdr-btn" type="button" title="Voice call" aria-label="Voice call">${svg("phone")}</button>
         <button id="video-call-btn" class="hdr-btn" type="button" title="Video call" aria-label="Video call">${svg("video")}</button>
+        <button id="chat-menu-btn" class="hdr-btn" type="button" title="More" aria-label="More options">${svg("dots")}</button>
       </div>
     </header>
     <div id="selection-bar" class="selection-bar">
@@ -691,6 +693,8 @@ function openChat(chat) {
   $("sel-reply").onclick = () => { const n = selectedNodes()[0]; const m = n?._m; if (!m) return; window.hermesReply = { id: n.dataset.id, text: (m.text || m.fileName || (m.voiceUrl ? "Voice note" : "Attachment")).slice(0, 90) }; window.hermesEdit = null; clearSelection(); refreshBanner(); $("message-input").focus(); };
   $("back-chats").addEventListener("click", closeChat);
   $("voice-call-btn").addEventListener("click", () => (chat.isGroup ? startGroupCall(nextChat(chat.id) || chat, "audio") : startCall(chat, "audio")));
+  $("chat-menu-btn").addEventListener("click", e => { e.stopPropagation(); toggleChatMenu(e.currentTarget, nextChat(chat.id) || chat); });
+  applyWallpaper(chat.id); markRead(chat.id); updateChatExtras(chat);
   $("video-call-btn").addEventListener("click", () => (chat.isGroup ? startGroupCall(nextChat(chat.id) || chat, "video") : startCall(chat, "video")));
   $("message-form").addEventListener("submit", sendMessage);
   $("message-input").addEventListener("input", syncComposerButtons);
@@ -724,7 +728,7 @@ function openChat(chat) {
       if (change.type === "removed") { existing?.remove(); return; }
       const m = change.doc.data({ serverTimestamps: "estimate" });
       if (change.type === "added") {
-        if (existing || hiddenIds.has(id)) return;
+        if (existing || hiddenIds.has(id) || isExpired(m)) return;
         const node = buildMessage(id, m);
         insertByTime(area, node, msgTime(m));
         if (m.senderId === currentUser.uid) ownNew = true;
@@ -939,7 +943,7 @@ async function sendMessage(event) {
   const reply = window.hermesReply;
   try {
     const messageRef = await addDoc(collection(db, "conversations", chat.id, "messages"), {
-      text, senderId: currentUser.uid, createdAt: serverTimestamp(), ...(reply ? { replyTo: reply.id, replyText: reply.text } : {})
+      text, senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chat), ...(reply ? { replyTo: reply.id, replyText: reply.text } : {})
     });
     window.hermesReply = null; refreshBanner();
     await setDoc(doc(db, "conversations", chat.id), { lastMessage: text, updatedAt: serverTimestamp() }, { merge: true });
@@ -1514,7 +1518,7 @@ async function uploadAttachment(e) {
       const url = await uploadMedia(path, file, file.type || "application/octet-stream");
       const messageRef = await addDoc(collection(db, "conversations", chatAtStart.id, "messages"), {
         text: "", fileUrl: url, fileName: file.name, fileType: file.type || "application/octet-stream",
-        senderId: currentUser.uid, createdAt: serverTimestamp()
+        senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chatAtStart)
       });
       requestServerNotification("message", { conversationId: chatAtStart.id, messageId: messageRef.id });
       await setDoc(doc(db, "conversations", chatAtStart.id), {
@@ -1600,7 +1604,7 @@ async function finishRecording(state) {
     const path = `${state.chatId}/${currentUser.uid}/${Date.now()}-voice.${ext}`;
     const url = await uploadMedia(path, blob, baseType);
     const messageRef = await addDoc(collection(db, "conversations", state.chatId, "messages"), {
-      text: "", voiceUrl: url, voiceType: baseType, voiceDuration: Math.round(duration), senderId: currentUser.uid, createdAt: serverTimestamp()
+      text: "", voiceUrl: url, voiceType: baseType, voiceDuration: Math.round(duration), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(nextChat(state.chatId))
     });
     await setDoc(doc(db, "conversations", state.chatId), { lastMessage: "🎤 Voice note (" + fmtTime(duration) + ")", updatedAt: serverTimestamp() }, { merge: true });
     requestServerNotification("message", { conversationId: state.chatId, messageId: messageRef.id });
@@ -1737,6 +1741,9 @@ document.body.insertAdjacentHTML("beforeend", `
         <button id="theme-silver" class="theme-card silver" type="button"><span class="swatch"></span><strong>Silver</strong><small>Classic Hermes</small></button>
         <button id="theme-gold" class="theme-card gold" type="button"><span class="swatch"></span><strong>Gold</strong><small id="theme-gold-sub">Hermes Gold only</small></button>
       </div>
+    </section>
+    <section class="set-section"><h3>Chat wallpaper</h3>
+      <div class="set-row"><div><strong>Wallpaper for all chats</strong><small>5 free styles. Upload your own photo with Hermes Gold.</small></div><button id="set-wallpaper" class="mini-btn" type="button">Choose</button></div>
     </section>
     <section class="set-section"><h3>Privacy</h3>
       <label class="set-row"><div><strong>Show my phone number</strong><small>On my profile, to people I chat with</small></div><input type="checkbox" id="set-showphone" class="switch"></label>
@@ -2805,3 +2812,147 @@ $("sv-delete").addEventListener("click", async () => {
 
 // Some phones scroll the page when the keyboard opens, which pushed the chat header up. Pin it back.
 if (window.visualViewport) { const reset = () => { if (document.body.classList.contains("chat-open") && (window.scrollY || document.documentElement.scrollTop)) window.scrollTo(0, 0); }; window.visualViewport.addEventListener("scroll", reset); window.visualViewport.addEventListener("resize", reset); }
+
+// =====================================================================
+// UNREAD COUNTS, DISAPPEARING MESSAGES, CHAT WALLPAPERS, CHAT MENU
+// =====================================================================
+Object.assign(ICONS, { dots: '<circle cx="12" cy="5.500" r="1.600" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.600" fill="currentColor" stroke="none"/><circle cx="12" cy="18.500" r="1.600" fill="currentColor" stroke="none"/>', timer: '<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4l2.500 1.500M9.500 3h5"/>', crown: '<path d="M3 17.500 4.200 8l4.300 3.800L12 5l3.500 6.800L19.800 8 21 17.500z"/>' });
+
+// ---- unread message counts (per chat and on the Chats tab) ----
+const readAt = new Map(), unreadMsgs = new Map(), unreadSubs = new Map(), readWriteAt = new Map(); let readsLoaded = null;
+function loadReads() {
+  if (!readsLoaded) readsLoaded = getDocs(collection(db, "users", currentUser.uid, "reads")).then(s => s.forEach(d => readAt.set(d.id, Number(d.data().at) || 0))).catch(() => {});
+  return readsLoaded;
+}
+function markRead(id) {
+  const t = Date.now(); readAt.set(id, t); unreadMsgs.set(id, 0); renderUnreadBadges();
+  if (t - (readWriteAt.get(id) || 0) > 2500) { readWriteAt.set(id, t); setDoc(doc(db, "users", currentUser.uid, "reads", id), { at: t }).catch(() => {}); }
+}
+function subscribeUnread(id) {
+  const since = readAt.get(id); if (!since) return;
+  const cur = unreadSubs.get(id); if (cur && cur.since === since) return; cur?.unsub();
+  const me = currentUser.uid;
+  const unsub = onSnapshot(query(collection(db, "conversations", id, "messages"), where("createdAt", ">", new Date(since))), snap => {
+    let n = 0; const now = Date.now();
+    snap.forEach(d => { const m = d.data(); if (m.senderId !== me && m.type !== "system" && m.type !== "call" && !m.deleted && !(m.expiresAtMs && m.expiresAtMs <= now)) n++; });
+    if (activeChat?.id === id && !document.hidden) { if (n) markRead(id); n = 0; }
+    unreadMsgs.set(id, n); renderUnreadBadges();
+  }, () => {});
+  unreadSubs.set(id, { unsub, since });
+}
+async function syncUnreadWatchers() {
+  if (!currentUser) return; await loadReads();
+  const ids = new Set(conversations.map(c => c.id));
+  unreadSubs.forEach((v, id) => { if (!ids.has(id)) { v.unsub(); unreadSubs.delete(id); unreadMsgs.delete(id); } });
+  ids.forEach(id => {
+    if (!readAt.has(id)) { const t = Date.now() - 2 * 60000; readAt.set(id, t); setDoc(doc(db, "users", currentUser.uid, "reads", id), { at: t }).catch(() => {}); }
+    subscribeUnread(id);
+  });
+}
+function renderUnreadBadges() {
+  let total = 0; unreadMsgs.forEach(n => (total += n));
+  const tab = $("chat-count"); if (tab) tab.textContent = total ? (total > 99 ? "99+" : String(total)) : "";
+  document.querySelectorAll(".chat-row[data-id]").forEach(row => {
+    const n = unreadMsgs.get(row.dataset.id) || 0; let badge = row.querySelector(".unread-badge");
+    if (n) { if (!badge) { badge = el("span", "unread-badge"); row.append(badge); } badge.textContent = n > 99 ? "99+" : String(n); } else badge?.remove();
+    row.classList.toggle("has-unread", n > 0);
+  });
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && activeChat) markRead(activeChat.id); });
+
+// ---- disappearing messages ----
+const DISAPPEAR_OPTIONS = [[0, "Off"], [3600000, "1 hour"], [86400000, "24 hours"], [604800000, "7 days"], [2592000000, "30 days"]];
+const expiryFields = chat => (chat && chat.disappearAfterMs > 0 ? { expiresAtMs: Date.now() + chat.disappearAfterMs } : {});
+const isExpired = m => !!(m && m.expiresAtMs && m.expiresAtMs <= Date.now());
+const disappearLabel = ms => (DISAPPEAR_OPTIONS.find(o => o[0] === ms) || [0, ""])[1];
+function updateChatExtras(chat) {
+  const sub = $("chat-sub"); if (!sub || !chat) return;
+  const base = chat.isGroup ? `${chat.communityId ? "Community" : "Group"} · ${chat.members.length} members` : (chat.adminChat && !isAdminUser() ? "Official support" : "Hermes member");
+  sub.textContent = base + (chat.disappearAfterMs > 0 ? ` · ⏱ ${disappearLabel(chat.disappearAfterMs)}` : "");
+}
+function openDisappearSheet(chat) {
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card dis-card"); let pick = chat.disappearAfterMs || 0;
+  card.innerHTML = `<h3>Disappearing messages</h3><p>New messages in this chat disappear after the time you choose. Messages already sent are not changed.${chat.isGroup && !iAmAdmin(chat) ? " Only admins can change this." : ""}</p><div class="dis-list"></div><div class="confirm-actions"><button type="button" class="confirm-cancel">Cancel</button><button type="button" class="confirm-ok primary">Save</button></div>`;
+  const list = card.querySelector(".dis-list");
+  DISAPPEAR_OPTIONS.forEach(([ms, label]) => { const row = el("label", "dis-row"), radio = el("input"); radio.type = "radio"; radio.name = "dis"; radio.checked = ms === pick; radio.addEventListener("change", () => (pick = ms)); row.append(el("span", "", label), radio); list.append(row); });
+  overlay.append(card); topHost().append(overlay);
+  card.querySelector(".confirm-cancel").onclick = () => overlay.remove(); overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
+  card.querySelector(".confirm-ok").onclick = async () => {
+    try {
+      if (chat.isGroup) await groupsApi({ action: "setDisappearing", id: chat.id, ms: pick });
+      else {
+        await updateDoc(doc(db, "conversations", chat.id), { disappearAfterMs: pick, ...(pick ? { hasDisappearing: true } : {}) });
+        const who = currentProfile.displayName || "Someone";
+        await addDoc(collection(db, "conversations", chat.id, "messages"), { type: "system", text: pick ? `${who} turned on disappearing messages (${disappearLabel(pick)})` : `${who} turned off disappearing messages`, senderId: currentUser.uid, createdAt: serverTimestamp() });
+      }
+      overlay.remove(); toast(pick ? `Messages will disappear after ${disappearLabel(pick)}.` : "Disappearing messages are off.");
+    } catch (error) { toast(error.status ? error.message : "Could not change it: " + error.message); }
+  };
+}
+setInterval(() => { // hide expired messages right away; delete my own expired ones for good
+  const area = $("messages"); if (!area || !activeChat) return; let changed = false;
+  area.querySelectorAll(":scope > .message").forEach(node => {
+    if (!isExpired(node._m)) return;
+    if (node._m.senderId === currentUser.uid && node.dataset.id) deleteDoc(doc(db, "conversations", activeChat.id, "messages", node.dataset.id)).catch(() => {});
+    node.remove(); changed = true;
+  });
+  if (changed) refreshDateSeparators(area);
+}, 15000);
+
+// ---- chat wallpapers: 5 free styles, your own photo with Hermes Gold ----
+const WALLPAPERS = [
+  { id: "midnight", name: "Midnight", css: "radial-gradient(600px 320px at 50% 0,rgba(var(--gold-rgb),.07),transparent 70%),linear-gradient(180deg,#060b0a,#050908)" },
+  { id: "emerald", name: "Emerald", css: "radial-gradient(500px 300px at 80% 0,rgba(34,194,123,.18),transparent 65%),linear-gradient(160deg,#0b3d2a,#04140d)" },
+  { id: "ocean", name: "Ocean", css: "radial-gradient(500px 300px at 20% 0,rgba(64,160,220,.2),transparent 65%),linear-gradient(160deg,#0b2d45,#04121c)" },
+  { id: "dusk", name: "Dusk", css: "radial-gradient(500px 300px at 70% 0,rgba(150,110,255,.2),transparent 65%),linear-gradient(160deg,#2c1b4d,#0d0820)" },
+  { id: "graphite", name: "Graphite", css: "radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px) 0 0/20px 20px,linear-gradient(180deg,#171b1e,#0a0c0e)" }
+];
+const wpKey = id => (id ? `hermes-wp:${id}` : "hermes-wp:default");
+const wallpaperPick = chatId => localStorage.getItem(wpKey(chatId)) || localStorage.getItem(wpKey(null)) || "midnight";
+function wallpaperCss(pick) {
+  if (pick === "custom") {
+    const data = localStorage.getItem("hermes-wp-custom");
+    if (goldActive(currentProfile) && data) return `linear-gradient(rgba(0,0,0,.3),rgba(0,0,0,.3)),url("${data}") center/cover no-repeat`;
+    return WALLPAPERS[0].css;
+  }
+  return (WALLPAPERS.find(w => w.id === pick) || WALLPAPERS[0]).css;
+}
+function applyWallpaper(chatId) { const area = $("messages"); if (area) area.style.background = wallpaperCss(wallpaperPick(chatId)); }
+function openWallpaperPicker(chatId) {
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card wp-card");
+  card.innerHTML = `<h3>Chat wallpaper</h3><p>${chatId ? "For this chat only." : "The default for all your chats."}</p><div class="wp-grid"></div><input class="wp-file" type="file" accept="image/*" hidden><div class="confirm-actions">${chatId ? '<button type="button" class="wp-reset">Use default</button>' : ""}<button type="button" class="confirm-ok primary">Done</button></div>`;
+  const grid = card.querySelector(".wp-grid"), file = card.querySelector(".wp-file");
+  const paintSelected = () => { const cur = localStorage.getItem(wpKey(chatId)) || (chatId ? "" : localStorage.getItem(wpKey(null)) || "midnight"); grid.querySelectorAll(".wp-tile").forEach(t => t.classList.toggle("on", t.dataset.id === cur)); };
+  const choose = id => { try { localStorage.setItem(wpKey(chatId), id); } catch { toast("Could not save the wallpaper on this device."); } applyWallpaper(activeChat?.id); paintSelected(); };
+  WALLPAPERS.forEach(w => { const t = el("button", "wp-tile"); t.type = "button"; t.dataset.id = w.id; t.style.background = w.css; t.append(el("span", "", w.name)); t.addEventListener("click", () => choose(w.id)); grid.append(t); });
+  const up = el("button", "wp-tile wp-upload"); up.type = "button"; up.dataset.id = "custom";
+  up.innerHTML = `<b>${svg("crown")}</b><span>Your photo</span><small>${goldActive(currentProfile) ? "From your device" : "Hermes Gold"}</small>`;
+  up.addEventListener("click", () => { if (!goldActive(currentProfile)) { overlay.remove(); toast("Uploading your own wallpaper is part of Hermes Gold."); return openGold(); } file.click(); });
+  file.addEventListener("change", async e => {
+    const f = e.target.files?.[0]; e.target.value = ""; if (!f || !f.type.startsWith("image/")) return;
+    try {
+      const blob = await resizeImage(f, 1280), data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+      localStorage.setItem("hermes-wp-custom", data); choose("custom"); toast("Wallpaper set.");
+    } catch (error) { toast("Could not use that photo: " + (error.name === "QuotaExceededError" ? "this device is out of storage." : error.message)); }
+  });
+  grid.append(up); paintSelected();
+  card.querySelector(".confirm-ok").onclick = () => overlay.remove();
+  card.querySelector(".wp-reset")?.addEventListener("click", () => { localStorage.removeItem(wpKey(chatId)); applyWallpaper(activeChat?.id); paintSelected(); toast("Using the default wallpaper."); });
+  overlay.append(card); topHost().append(overlay); overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
+}
+$("set-wallpaper")?.addEventListener("click", () => openWallpaperPicker(null));
+
+// ---- three-dot menu inside every chat ----
+document.body.insertAdjacentHTML("beforeend", `<div id="chat-menu-pop" class="menu-pop hidden" role="menu"></div>`);
+function toggleChatMenu(anchor, chat) {
+  const pop = $("chat-menu-pop"); if (!pop.classList.contains("hidden")) return pop.classList.add("hidden");
+  const items = [[chat.isGroup ? (chat.communityId ? "Community info" : "Group info") : "Contact info", "user", () => (chat.isGroup ? openGroupInfo(nextChat(chat.id) || chat) : openContactProfile(chat))]];
+  if (!chat.adminChat || isAdminUser()) { if (!chat.adminChat) items.push(["Disappearing messages", "timer", () => openDisappearSheet(nextChat(chat.id) || chat)]); }
+  items.push(["Wallpaper", "image", () => openWallpaperPicker(chat.id)]);
+  pop.innerHTML = ""; items.forEach(([label, icon, run]) => { const b = el("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.innerHTML = `<span class="mi">${svg(icon)}</span>`; b.append(label); b.addEventListener("click", () => { pop.classList.add("hidden"); run(); }); pop.append(b); });
+  const rect = anchor.getBoundingClientRect(); pop.style.top = Math.round(rect.bottom + 8) + "px"; pop.style.right = Math.max(10, Math.round(window.innerWidth - rect.right)) + "px"; pop.classList.remove("hidden");
+}
+document.addEventListener("click", e => { if (!e.target.closest("#chat-menu-pop") && !e.target.closest("#chat-menu-btn")) $("chat-menu-pop").classList.add("hidden"); });
+
+// ---- app feel: tiny haptic tick on tab taps ----
+document.querySelectorAll(".nav-item").forEach(b => b.addEventListener("click", () => navigator.vibrate?.(6)));

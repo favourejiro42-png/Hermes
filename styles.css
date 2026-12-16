@@ -815,3 +815,54 @@ dialog.status-compose{background:#000}
 .confirm-overlay{z-index:950}.toast{z-index:1000}
 dialog.status-compose .sc-text{background:transparent;border:0;box-shadow:none;padding:0;color:#fff}
 dialog.status-compose .sc-caption{background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.25);color:#fff}
+
+
+/* =====================================================================
+   Unread counts, disappearing messages, wallpapers
+   ===================================================================== */
+.chat-row{position:relative}
+.unread-badge{margin-left:auto;flex:none;min-width:22px;height:22px;padding:0 7px;border-radius:11px;display:grid;place-items:center;background:var(--green);color:var(--ink);font-size:12px;font-weight:800;letter-spacing:0}
+.chat-row.has-unread .row-copy strong{color:#fff}.chat-row.has-unread .row-copy small{color:#d7e6dd;font-weight:600}
+.nav-item b:empty{display:none}
+.dis-list{display:grid;gap:2px;margin:6px 0 4px}
+.dis-row{display:flex;align-items:center;justify-content:space-between;padding:12px 4px;border-bottom:1px solid rgba(255,255,255,.06);font-size:16px}
+.dis-row input{appearance:none;-webkit-appearance:none;width:22px;height:22px;margin:0;border-radius:50%;border:2px solid #4a5a53}
+.dis-row input:checked{border-color:var(--green);background:radial-gradient(circle,var(--green) 0 45%,transparent 50%)}
+.wp-card{max-height:88vh;overflow:auto}
+.wp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0 14px}
+.wp-tile{position:relative;aspect-ratio:3/4;border-radius:14px;border:2px solid rgba(255,255,255,.12);display:flex;align-items:flex-end;justify-content:center;padding:0 0 8px;color:#fff;font-size:12px;font-weight:700;overflow:hidden}
+.wp-tile span{padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.45)}
+.wp-tile.on{border-color:var(--green);box-shadow:0 0 0 3px rgba(34,194,123,.25)}
+.wp-upload{flex-direction:column;align-items:center;justify-content:center;gap:4px;background:linear-gradient(160deg,#2a2210,#0d0b05);border-style:dashed;border-color:rgba(240,194,75,.6);padding:6px}
+.wp-upload b{color:#f0c24b}.wp-upload b .ico{width:26px;height:26px}.wp-upload small{color:#d9b45a;font-size:10.5px}
+.wp-card .confirm-actions{margin-top:2px}.wp-reset{flex:1;padding:13px;border-radius:12px;border:1px solid var(--hair);background:transparent;color:var(--text);font-weight:700}
+
+/* =====================================================================
+   APP FEEL: slide-in pages, press feedback, no web-style selection / bounce
+   ===================================================================== */
+html,body{overscroll-behavior:none;-webkit-text-size-adjust:100%}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea,select,[contenteditable="true"],.call-detail,.net-check-result,.message-text{-webkit-user-select:text;user-select:text}
+a,button,.chat-row,.status-row,.community-row,.set-row,.nav-item,.key{touch-action:manipulation}
+button:focus,a:focus{outline:none}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid rgba(var(--gold-rgb),.7);outline-offset:2px}
+button,.chat-row,.status-row,.community-row,.theme-card,.wp-tile,.nav-item{transition:transform .12s ease,background-color .15s ease,opacity .15s ease}
+button:active:not(:disabled),.theme-card:active,.wp-tile:active{transform:scale(.96)}
+.chat-row:active,.status-row:active,.community-row:active{background:rgba(255,255,255,.05)}
+.nav-item:active{transform:scale(.92)}
+@keyframes pageIn{from{transform:translateX(26px);opacity:0}to{transform:none;opacity:1}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes sheetUp{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
+dialog.full-page[open]{animation:pageIn .22s cubic-bezier(.2,.8,.2,1)}
+.confirm-card{animation:sheetUp .2s cubic-bezier(.2,.8,.2,1)}
+.menu-pop:not(.hidden){animation:fadeIn .12s ease-out}
+.tab-pane:not(.hidden){animation:fadeIn .16s ease-out}
+body.chat-open .chat-panel{animation:pageIn .2s cubic-bezier(.2,.8,.2,1)}
+.toast{animation:sheetUp .18s ease-out}
+@media(max-width:800px){
+  *::-webkit-scrollbar{display:none}*{scrollbar-width:none}
+  input,textarea,select{font-size:16px}
+  html,body{height:100dvh;overflow:hidden}
+  .auth-screen{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media(max-width:600px){.chat-header .call-actions{gap:0}.chat-header .call-actions .hdr-btn{width:40px;height:40px}.chat-header .profile-copy{min-width:0}.chat-header .profile-copy strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
