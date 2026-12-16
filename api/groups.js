@@ -147,6 +147,15 @@ const actions = {
     sys(batch, ref, uid, newOwner ? `${name} left. ${(data.memberNames || {})[newOwner] || 'Someone'} is now the owner` : `${name} left`);
     await batch.commit(); return { ok: true };
   },
+  async setDisappearing(db, uid, body) {
+    const { ref, data } = await loadGroup(db, body.id);
+    if (!isGroupAdmin(data, uid)) throw fail(403, 'Only admins can change disappearing messages.');
+    const ms = Number(body.ms) || 0, labels = { 3600000: '1 hour', 86400000: '24 hours', 604800000: '7 days', 2592000000: '30 days' };
+    if (ms !== 0 && !labels[ms]) throw fail(400, 'Choose a valid time.');
+    const batch = db.batch(), upd = { disappearAfterMs: ms }; if (ms) upd.hasDisappearing = true; batch.update(ref, upd);
+    sys(batch, ref, uid, ms ? `${await nameOf(db, uid)} turned on disappearing messages (${labels[ms]})` : `${await nameOf(db, uid)} turned off disappearing messages`);
+    await batch.commit(); return { ok: true };
+  },
   async deleteGroup(db, uid, body) {
     const { ref, data } = await loadGroup(db, body.id);
     if (!isOwner(data, uid)) throw fail(403, 'Only the creator can delete this.');
