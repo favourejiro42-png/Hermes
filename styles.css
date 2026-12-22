@@ -866,3 +866,25 @@ body.chat-open .chat-panel{animation:pageIn .2s cubic-bezier(.2,.8,.2,1)}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 @media(max-width:600px){.chat-header .call-actions{gap:0}.chat-header .call-actions .hdr-btn{width:40px;height:40px}.chat-header .profile-copy{min-width:0}.chat-header .profile-copy strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* 2026 touch and polish */
+.e2e{display:flex;align-items:center;justify-content:center;gap:5px;font-size:11px;color:#b9c6bf;margin-bottom:10px}
+.e2e svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2}
+.e2e-group{position:absolute;z-index:5;top:calc(6px + env(safe-area-inset-top,0px));left:0;right:0;pointer-events:none}
+button,a,input,textarea{touch-action:manipulation}
+button{transition:transform .12s,background-color .15s,opacity .15s}
+button:not(:disabled):active{transform:scale(.95)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.chat-row{min-height:68px;border-radius:18px;padding:12px}
+.chat-row .row-copy strong{font-size:15px}.chat-row .row-copy small{font-size:13px}
+.chat-row:active{background:var(--panel2)}
+.chat-row .avatar{width:48px;height:48px}
+.search-wrap{border-radius:999px;padding:13px 18px}.search-wrap input{font-size:16px}
+.message-media{border-radius:16px;max-width:min(100%,320px);min-width:140px;min-height:100px;object-fit:cover;background:var(--panel2)}
+.keys .key{min-height:64px;border-radius:999px;font-size:24px}
+.modal{border-radius:28px}
+@media(max-width:600px){.sidebar{left:10px;right:10px;bottom:calc(6px + env(safe-area-inset-bottom,0px));border:1px solid var(--line);border-radius:26px;background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(18px)}.nav-item{border-radius:18px;font-size:11px}}
+#send-tray{position:fixed;z-index:50;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));display:grid;gap:8px;max-width:min(88vw,320px)}
+.send-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;border-radius:16px;background:var(--panel2);border:1px solid var(--line);font-size:12px}
+.send-card img{width:48px;height:48px;object-fit:cover;border-radius:10px}
+@media(prefers-reduced-motion:reduce){button{transition:none}}

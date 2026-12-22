@@ -10,6 +10,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_BUCKET } from "/supabase-config.js";
+import * as E2E from "/e2ee.js";
 import { USE_RELAY } from "/call-config.js";
 
 const $ = (id) => document.getElementById(id);
@@ -716,7 +717,7 @@ function openChat(chat) {
   const area = $("messages");
   let firstSnapshot = true;
   const q = query(collection(db, "conversations", chat.id, "messages"), orderBy("createdAt", "asc"));
-  stopMessages = onSnapshot(q, snap => {
+  stopMessages = onSnapshot(q, E2E.decrypted(snap => {
     if (activeChat?.id !== chat.id) return;
     const nearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 160;
     let ownNew = false;
@@ -737,7 +738,7 @@ function openChat(chat) {
     refreshDateSeparators(area);
     if (firstSnapshot || nearBottom || ownNew) area.scrollTop = area.scrollHeight;
     firstSnapshot = false;
-  }, error => toast("Messages unavailable: " + error.message));
+  }), error => toast("Messages unavailable: " + error.message));
 }
 function syncComposerButtons() {
   const input = $("message-input"); if (!input) return;
@@ -746,14 +747,21 @@ function syncComposerButtons() {
   $("voice-message-btn")?.classList.toggle("hidden", hasText && !rec);
 }
 function messageTime(m) {
-  return m.createdAt?.toDate ? m.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  return (m.e2ee ? "🔒 " : "") + (m.createdAt?.toDate ? m.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
 }
 function buildFileBlock(m) {
+  if (m.fileKey) return lockedMedia(m, "fileUrl", "fileKey", m.fileType, buildFileBlock);
   const frag = document.createDocumentFragment();
   const type = m.fileType || "";
   if (type.startsWith("image/")) {
     const link = el("a", "media-link"); link.href = m.fileUrl; link.target = "_blank"; link.rel = "noopener";
     const img = el("img", "message-media"); img.src = m.fileUrl; img.alt = m.fileName || "Shared image"; img.loading = "lazy"; link.append(img); frag.append(link);
+    img.onerror = () => { img.alt = "Photo didn’t load. Tap to retry."; link.dataset.failed = "1"; };
+    link.addEventListener("click", e => {
+      e.preventDefault(); if (selectedIds.size) return;
+      if (link.dataset.failed) { delete link.dataset.failed; img.src = m.fileUrl; return; }
+      const viewer = $("photo-viewer"); viewer.querySelector("img").src = m.fileUrl; viewer.classList.remove("hidden");
+    });
   } else if (type.startsWith("video/")) {
     const video = el("video", "message-media"); video.src = m.fileUrl; video.controls = true; video.playsInline = true; video.preload = "metadata"; frag.append(video);
   } else if (type.startsWith("audio/")) {
@@ -921,7 +929,7 @@ async function deleteSelected() {
   others.forEach(n => { hiddenIds.add(n.dataset.id); n.remove(); }); refreshDateSeparators($("messages"));
   if (others.length) saveHidden();
   await Promise.all(mine.map(n => updateDoc(doc(db, "conversations", chatId, "messages", n.dataset.id), {
-    deleted: true, text: "", voiceUrl: deleteField(), fileUrl: deleteField(), fileName: deleteField(), fileType: deleteField(),
+    deleted: true, text: "", enc: deleteField(), voiceUrl: deleteField(), fileUrl: deleteField(), fileName: deleteField(), fileType: deleteField(),
     replyText: deleteField(), replyTo: deleteField(), reactions: deleteField(), deletedAt: serverTimestamp()
   }).catch(e => toast("Could not delete a message: " + e.message))));
 }
@@ -933,7 +941,7 @@ async function sendMessage(event) {
   if (window.hermesEdit) {
     const editId = window.hermesEdit.id;
     try {
-      await updateDoc(doc(db, "conversations", activeChat.id, "messages", editId), { text, edited: true, editedAt: serverTimestamp() });
+      await updateDoc(doc(db, "conversations", activeChat.id, "messages", editId), { enc: await E2E.seal(activeChat, { text }), text: "", edited: true, editedAt: serverTimestamp() });
       window.hermesEdit = null; input.value = ""; syncComposerButtons(); refreshBanner();
     } catch (error) { toast("Could not edit the message: " + error.message); }
     return;
@@ -943,10 +951,10 @@ async function sendMessage(event) {
   const reply = window.hermesReply;
   try {
     const messageRef = await addDoc(collection(db, "conversations", chat.id, "messages"), {
-      text, senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chat), ...(reply ? { replyTo: reply.id, replyText: reply.text } : {})
+      text: "", enc: await E2E.seal(chat, { text, ...(reply ? { replyText: reply.text } : {}) }), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chat), ...(reply ? { replyTo: reply.id } : {})
     });
     window.hermesReply = null; refreshBanner();
-    await setDoc(doc(db, "conversations", chat.id), { lastMessage: text, updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(doc(db, "conversations", chat.id), { lastMessage: "🔒 Message", updatedAt: serverTimestamp() }, { merge: true });
     requestServerNotification("message", { conversationId: chat.id, messageId: messageRef.id });
   } catch (error) { toast("Message not sent: " + error.message); if (activeChat?.id === chat.id && input) { input.value = text; syncComposerButtons(); } }
 }
@@ -954,7 +962,14 @@ async function sendMessage(event) {
 // ---- Voice-note player ----------------------------------------------------
 let currentVoice = null;
 function stopAllVoice() { if (currentVoice) { try { currentVoice.pause(); } catch {} currentVoice = null; } }
+function lockedMedia(m, urlField, keyField, type, build) {
+  const box = el("div", "set-note", "Decrypting…");
+  const load = () => E2E.openFile(m[urlField], m[keyField], type).then(url => { m[urlField] = url; delete m[keyField]; box.replaceWith(build(m)); })
+    .catch(() => { box.textContent = "Couldn’t load. Tap to retry."; box.onclick = load; });
+  load(); return box;
+}
 function buildVoicePlayer(m) {
+  if (m.voiceKey) return lockedMedia(m, "voiceUrl", "voiceKey", m.voiceType, buildVoicePlayer);
   const wrap = el("div", "voice-player");
   const btn = el("button", "voice-play"); btn.type = "button"; btn.setAttribute("aria-label", "Play voice note"); btn.innerHTML = svg("play");
   const seek = el("input", "voice-seek"); seek.type = "range"; seek.min = "0"; seek.max = "1000"; seek.value = "0"; seek.setAttribute("aria-label", "Seek");
@@ -1213,7 +1228,7 @@ async function startCall(chat, mode) {
       callerCandidates: [], calleeCandidates: []
     });
     pc._canSend = true; pc._queue.splice(0).forEach(pc._pushCandidate); // send routes gathered while the document was being created
-    setCallStatus("Ringing…"); startRing("outgoing");
+    setCallStatus("Calling…");
     requestServerNotification("call", { conversationId: chat.id, callId: callRef.id });
     callUnsubscribers.push(onSnapshot(callRef, async snap => {
       const data = snap.data();
@@ -1226,6 +1241,7 @@ async function startCall(chat, mode) {
           if (!callConnected) setCallStatus("Connecting…");
         } catch (error) { console.error("Could not apply answer:", error); toast("Could not connect the call."); finishCall(true, "failed"); }
       }
+      if (data.ringingAt && !data.answer && data.status === "ringing" && !pc._rang) { pc._rang = true; setCallStatus("Ringing…"); startRing("outgoing"); }
       await processRemoteCandidates(pc);
       if (data.status === "declined") { toast(data.busy ? "They're on another call." : "Call declined."); finishCall(false, "declined"); }
       else if (data.status === "ended") finishCall(false);
@@ -1364,12 +1380,13 @@ function handleIncomingCallChange(change) {
   callMode = data.mode || "audio";
   showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming", data.callerId);
   prepareAudioContext(); startRing("incoming");
+  updateDoc(change.doc.ref, { ringingAt: serverTimestamp() }).catch(() => {}); // tells the caller this phone is ringing
   clearTimeout(incomingDismissTimer);
   incomingDismissTimer = setTimeout(() => { if (incomingCallSnapshot && !activeCallRef) dismissIncoming(); }, 50000);
 }
 function syncIncomingCallWatchers() {
   if (!currentUser) return;
-  cleanupStaleOutgoing(); syncGroupCallWatchers();
+  cleanupStaleOutgoing(); syncGroupCallWatchers(); syncStatusViewers(); E2E.ready().catch(e => console.warn("Keys", e));
   const ids = new Set(conversations.map(c => c.id));
   callWatchers.forEach((unsub, id) => { if (!ids.has(id)) { try { unsub(); } catch {} callWatchers.delete(id); } });
   ids.forEach(id => {
@@ -1505,31 +1522,38 @@ function uploadErrorMessage(error) {
   return error?.message || code || "Please try again.";
 }
 async function uploadAttachment(e) {
-  const files = Array.from(e.target.files || []);
-  if (!files.length || !activeChat) return;
-  const chatAtStart = activeChat;
-  const tooLarge = files.find(file => file.size > 15 * 1024 * 1024);
-  if (tooLarge) { toast(`${tooLarge.name} is over the 15 MB limit.`); e.target.value = ""; return; }
+  const files = Array.from(e.target.files || []), chat = activeChat; e.target.value = "";
+  if (!chat) return;
+  for (const file of files) await sendFile(chat, file);
+}
+function pendingTray() {
+  let tray = $("send-tray");
+  if (!tray) { tray = el("div"); tray.id = "send-tray"; document.body.append(tray); }
+  return tray;
+}
+async function sendFile(chat, file) {
+  const isPhoto = /^image\//.test(file.type) && !/gif|svg/.test(file.type);
+  const card = el("div", "send-card"), label = el("span", "", "Sending…");
+  if (file.type.startsWith("image/")) { const img = el("img"); img.src = URL.createObjectURL(file); img.onload = () => URL.revokeObjectURL(img.src); card.append(img); }
+  card.append(label); pendingTray().append(card);
   try {
-    for (const file of files) {
-      toast(`Uploading ${file.name}…`);
-      const safeName = file.name.replace(/[^a-z0-9._-]/gi, "_");
-      const path = `${chatAtStart.id}/${currentUser.uid}/${Date.now()}-${safeName}`;
-      const url = await uploadMedia(path, file, file.type || "application/octet-stream");
-      const messageRef = await addDoc(collection(db, "conversations", chatAtStart.id, "messages"), {
-        text: "", fileUrl: url, fileName: file.name, fileType: file.type || "application/octet-stream",
-        senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chatAtStart)
-      });
-      requestServerNotification("message", { conversationId: chatAtStart.id, messageId: messageRef.id });
-      await setDoc(doc(db, "conversations", chatAtStart.id), {
-        lastMessage: "📎 " + file.name, updatedAt: serverTimestamp()
-      }, { merge: true });
-    }
-    toast(files.length === 1 ? "Attachment sent." : `${files.length} attachments sent.`);
+    let blob = file, name = file.name || "photo.jpg", type = file.type || "application/octet-stream";
+    if (isPhoto) { try { blob = await resizeImage(file, 1600); type = "image/jpeg"; name = name.replace(/\.[^.]*$/, "") + ".jpg"; } catch {} }
+    if (blob.size > 15 * 1024 * 1024) { card.remove(); return toast(`${name} is over the 15 MB limit.`); }
+    const path = `${chat.id}/${currentUser.uid}/${Date.now()}-${name.replace(/[^a-z0-9._-]/gi, "_")}`;
+    const locked = await E2E.sealFile(blob);
+    const url = await uploadMedia(path.replace(/[^/]*$/, crypto.randomUUID()), locked.blob, "application/octet-stream");
+    const ref = await addDoc(collection(db, "conversations", chat.id, "messages"), { text: "", enc: await E2E.seal(chat, { fileUrl: url, fileName: name, fileType: type, fileKey: locked.key }), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chat) });
+    card.remove();
+    requestServerNotification("message", { conversationId: chat.id, messageId: ref.id });
+    await setDoc(doc(db, "conversations", chat.id), { lastMessage: type.startsWith("image/") ? "📷 Photo" : "📎 Attachment", updatedAt: serverTimestamp() }, { merge: true });
   } catch (err) {
     console.error("Hermes attachment upload failed:", err);
-    toast("Upload failed: " + uploadErrorMessage(err));
-  } finally { e.target.value = ""; }
+    label.textContent = "Not sent. " + uploadErrorMessage(err);
+    const retry = el("button", "mini-btn strong", "Retry"), drop = el("button", "mini-btn", "Discard");
+    retry.onclick = () => { card.remove(); sendFile(chat, file); }; drop.onclick = () => card.remove();
+    card.append(retry, drop);
+  }
 }
 // ===================== Voice notes (recording) =====================
 const VOICE_LIMIT = 120; // seconds
@@ -1602,9 +1626,9 @@ async function finishRecording(state) {
   try {
     toast("Sending voice note…");
     const path = `${state.chatId}/${currentUser.uid}/${Date.now()}-voice.${ext}`;
-    const url = await uploadMedia(path, blob, baseType);
+    const locked = await E2E.sealFile(blob); const url = await uploadMedia(path + ".enc", locked.blob, "application/octet-stream");
     const messageRef = await addDoc(collection(db, "conversations", state.chatId, "messages"), {
-      text: "", voiceUrl: url, voiceType: baseType, voiceDuration: Math.round(duration), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(nextChat(state.chatId))
+      text: "", enc: await E2E.seal(nextChat(state.chatId), { voiceUrl: url, voiceType: baseType, voiceDuration: Math.round(duration), voiceKey: locked.key }), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(nextChat(state.chatId))
     });
     await setDoc(doc(db, "conversations", state.chatId), { lastMessage: "🎤 Voice note (" + fmtTime(duration) + ")", updatedAt: serverTimestamp() }, { merge: true });
     requestServerNotification("message", { conversationId: state.chatId, messageId: messageRef.id });
@@ -1903,17 +1927,26 @@ async function ensureAdminChat(retry = true) {
 function openAdmin() { if (!isAdminUser()) return toast("Admin only."); renderAdmin(); openPage($("admin-dialog")); }
 async function renderAdmin() {
   const list = $("admin-list"); if (!list) return;
-  const chats = conversations.filter(c => c.adminChat && c.members.includes(currentUser.uid));
-  list.innerHTML = chats.length ? "" : '<p class="set-note">No members yet. People appear here after they sign in.</p>';
-  for (const chat of chats) {
-    const other = chat.members.find(id => id !== currentUser.uid), name = chat.memberNames?.[other] || "Member";
-    const row = el("div", "admin-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), strong = el("strong", "", name), small = el("small", "", "…");
+  list.innerHTML = '<p class="set-note">Loading accounts…</p>';
+  let users;
+  try { users = (await goldApi({ action: "users" })).users; }
+  catch (error) { list.innerHTML = ""; return list.append(el("p", "set-note", "Could not load accounts: " + error.message)); }
+  list.innerHTML = ""; list.append(el("p", "set-note", `${users.length} account${users.length === 1 ? "" : "s"}`));
+  for (const user of users) {
+    const other = user.uid, name = user.name;
+    const row = el("div", "admin-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), strong = el("strong", "", name), small = el("small", "", [user.email || user.phone, user.goldUntil > Date.now() ? "Gold" : ""].filter(Boolean).join(" · "));
     paintAvatar(av, name, other); copy.append(strong, small);
     const actions = el("div", "admin-actions");
     const code = el("button", "mini-btn strong", "Send code"), open = el("button", "mini-btn", "Chat"), revoke = el("button", "mini-btn danger hidden", "Remove Gold");
     [code, open, revoke].forEach(b => (b.type = "button")); actions.append(code, open, revoke); row.append(av, copy, actions); list.append(row);
-    getUserDoc(other, true).then(d => { const g = goldActive(d); small.textContent = g ? `Gold until ${fmtDate(d.goldUntil)}` : "Not Gold"; if (g) strong.append(goldMark()); revoke.classList.toggle("hidden", !g); });
-    open.addEventListener("click", () => { closePage($("admin-dialog")); if ($("settings-dialog").open) closePage($("settings-dialog")); setTimeout(() => openChat(chat), 60); });
+    if (user.goldUntil > Date.now()) { strong.append(goldMark()); revoke.classList.remove("hidden"); }
+    open.addEventListener("click", async () => {
+      try {
+        const { conversationId } = await goldApi({ action: "open", uid: other });
+        closePage($("admin-dialog")); if ($("settings-dialog").open) closePage($("settings-dialog"));
+        setTimeout(() => { const chat = nextChat(conversationId); if (chat) openChat(chat); else toast("Chat is loading. Tap again."); }, 600);
+      } catch (error) { toast(error.message); }
+    });
     code.addEventListener("click", async () => {
       if (!(await askConfirm(`Send a Gold code to ${name}?`, "A one-time 30-day code for this person is sent into their Hermes Admin chat. Only send it after you have confirmed their payment.", "Send code"))) return;
       code.disabled = true;
@@ -1986,40 +2019,55 @@ async function hashPasscode(passcode, salt, iter) {
 }
 async function saveLock(passcode, auto) {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 150000;
-  localStorage.setItem(LOCK_KEY, JSON.stringify({ salt: b64(salt), iter, hash: await hashPasscode(passcode, salt, iter), auto }));
+  localStorage.setItem(LOCK_KEY, JSON.stringify({ salt: b64(salt), iter, hash: await hashPasscode(passcode, salt, iter), auto, len: passcode.length }));
   localStorage.removeItem(FAIL_KEY);
 }
 async function checkPasscode(passcode) {
   const lock = readLock(); if (!lock) return true;
   return (await hashPasscode(passcode, unb64(lock.salt), lock.iter)) === lock.hash;
 }
-function buildKeypad(onSubmit) {
+function buildKeypad(onSubmit, auto) {
   const wrap = el("div", "keypad"), dots = el("div", "pass-dots"); let value = "";
   const paint = () => { dots.innerHTML = ""; for (let i = 0; i < 6; i++) dots.append(el("span", i < value.length ? "on" : "")); };
-  const press = d => { if (value.length < 6) { value += d; paint(); } };
+  let busy = false, tried = false;
+  const press = async d => {
+    if (busy || value.length >= 6) return; value += d; paint();
+    if (!auto || value.length < 4) return;
+    if (auto.len ? value.length !== auto.len : value.length < 6) {
+      if (auto.len) return;
+      busy = true; if (await auto.peek(value)) { value = ""; paint(); } else tried = true; busy = false; return;
+    }
+    busy = true; const v = value; value = ""; tried = false; await onSubmit(v, wrap); paint(); busy = false;
+  };
   const grid = el("div", "keys");
   ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"].forEach(k => {
     const b = el("button", "key" + (k === "OK" ? " ok" : ""), k); b.type = "button";
     b.addEventListener("click", async () => {
-      if (k === "⌫") { value = value.slice(0, -1); paint(); }
+      if (busy) return; if (k === "⌫") { if (tried) { tried = false; auto.miss(); } value = value.slice(0, -1); paint(); }
       else if (k === "OK") { if (value.length < 4) return toast("Use 4 to 6 digits."); const v = value; value = ""; paint(); await onSubmit(v, wrap); }
       else press(k);
-    }); grid.append(b);
+    }); if (auto && k === "OK") { b.style.visibility = "hidden"; b.disabled = true; } grid.append(b);
   });
   wrap.append(dots, grid); paint();
   wrap.shake = () => { wrap.classList.remove("shake"); void wrap.offsetWidth; wrap.classList.add("shake"); };
   return wrap;
 }
+function rememberLength(code) { const l = readLock(); if (l) { l.len = code.length; localStorage.setItem(LOCK_KEY, JSON.stringify(l)); } }
 function engageLock() {
   if (lockEngaged || !readLock()) return;
   lockEngaged = true; const screen = $("lock-screen"), pad = $("lock-pad"); pad.innerHTML = ""; $("lock-sub").textContent = "Enter your passcode";
   const fail = () => { try { return JSON.parse(localStorage.getItem(FAIL_KEY) || "{}"); } catch { return {}; } };
   const keypad = buildKeypad(async (code, wrap) => {
     const f = fail(); if (f.until && Date.now() < f.until) { wrap.shake(); return toast(`Too many tries. Wait ${Math.ceil((f.until - Date.now()) / 1000)} seconds.`); }
-    if (await checkPasscode(code)) { localStorage.removeItem(FAIL_KEY); unlockApp(); return; }
+    if (await checkPasscode(code)) { rememberLength(code); localStorage.removeItem(FAIL_KEY); unlockApp(); return; }
     const n = (f.n || 0) + 1, until = n % 5 === 0 ? Date.now() + Math.min(15 * 60000, 30000 * 2 ** (n / 5 - 1)) : 0;
     localStorage.setItem(FAIL_KEY, JSON.stringify({ n, until })); wrap.shake(); navigator.vibrate?.(120);
     $("lock-sub").textContent = until ? "Too many wrong tries. Please wait." : "Wrong passcode. Try again.";
+  }, {
+    len: readLock().len,
+    // older passcodes have no saved length: check quietly at 4 and 5 digits
+    peek: async code => { if (fail().until > Date.now() || !(await checkPasscode(code))) return false; rememberLength(code); localStorage.removeItem(FAIL_KEY); unlockApp(); return true; },
+    miss: () => { const n = (fail().n || 0) + 1; localStorage.setItem(FAIL_KEY, JSON.stringify({ n, until: n % 5 === 0 ? Date.now() + 30000 * 2 ** (n / 5 - 1) : 0 })); }
   });
   pad.append(keypad); $("lock-dots").classList.add("hidden"); screen.classList.remove("hidden"); document.body.classList.add("is-locked");
 }
@@ -2178,7 +2226,7 @@ document.body.insertAdjacentHTML("beforeend", `
 
 <div id="gcall-banner" class="gcall-banner hidden"><div class="gb-copy"><strong id="gb-title"></strong><small id="gb-sub"></small></div><button id="gb-join" class="mini-btn strong" type="button">Join</button><button id="gb-dismiss" class="mini-btn" type="button">Dismiss</button></div>
 
-<section id="gcall-overlay" class="gcall-overlay hidden" aria-label="Group call">
+<section id="gcall-overlay" class="gcall-overlay hidden" aria-label="Group call"><div class="e2e e2e-group"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>End-to-end encrypted</div>
   <div class="gcall-top"><button id="gcall-min" class="call-min static" type="button" aria-label="Minimize">${svg("down")}</button><div><strong id="gcall-title">Group call</strong><small id="gcall-status">Connecting…</small></div></div>
   <div id="gcall-grid" class="gcall-grid" data-count="1"></div>
   <div class="gcall-controls">
@@ -2662,7 +2710,15 @@ const markSeen = id => { const s = seenSet(); s.add(id); try { localStorage.setI
 function timeAgo(ms) { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "Just now"; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); return h < 24 ? `${h} h ago` : "Yesterday"; }
 Object.assign(ICONS, { pencil2: '<path d="M4 20h4L19 9a2.800 2.800 0 0 0-4-4L4 16z"/>', cam2: '<path d="M4 7.500h3L8.600 5h6.800L17 7.500h3V19H4z"/><circle cx="12" cy="13" r="3.500"/>', text2: '<path d="M5 6h14M12 6v13M9 19h6"/>', eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>' });
 
-let statusGroups = [];
+let statusGroups = [], viewerKey = "";
+async function syncStatusViewers() {
+  const uids = myContacts().map(c => c.uid).slice(0, 500), key = currentUser.uid + uids.join();
+  if (!uids.length || key === viewerKey) return; viewerKey = key;
+  try {
+    const mine = await getDocs(query(collection(db, "statuses"), where("uid", "==", currentUser.uid)));
+    await Promise.all(mine.docs.filter(d => d.data().expiresAtMs > Date.now() && uids.some(u => !(d.data().viewers || []).includes(u))).map(d => updateDoc(d.ref, { viewers: uids })));
+  } catch (e) { viewerKey = ""; console.warn("Update viewers", e); }
+}
 async function loadStatuses() {
   const list = $("status-feed"); if (!list || !currentUser) return;
   try {

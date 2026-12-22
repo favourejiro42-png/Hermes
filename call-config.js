@@ -1,4 +1,3 @@
-// Calls use ONLY Google's public STUN server by default. This is the setup that connected on the real phones.
-// Set USE_RELAY to true ONLY when you have a TURN relay that really works (see api/turn-config.js);
-// a relay that cannot be reached just adds errors and delays. You can also test it per-visit with /?relay=1
-export const USE_RELAY = false;
+// Calls try the direct route first (Google STUN) and fall back to the TURN relay only when the direct route fails.
+// Needs TURN settings in Vercel (see turn-config.js). Without them calls stay direct.
+export const USE_RELAY = true;
