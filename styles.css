@@ -866,3 +866,600 @@ body.chat-open .chat-panel{animation:pageIn .2s cubic-bezier(.2,.8,.2,1)}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 @media(max-width:600px){.chat-header .call-actions{gap:0}.chat-header .call-actions .hdr-btn{width:40px;height:40px}.chat-header .profile-copy{min-width:0}.chat-header .profile-copy strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+
+/* End-to-end encrypted badge on call screen */
+.call-e2e{display:inline-flex;align-items:center;gap:6px;margin:0 auto 8px;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);color:rgba(255,255,255,.78);font-size:11.5px;font-weight:600;letter-spacing:.02em;backdrop-filter:blur(8px)}
+.call-e2e .e2e-lock{font-size:12px;opacity:.9}
+.call-top{display:flex;flex-direction:column;align-items:center;text-align:center}
+.call-overlay.minimized .call-e2e{display:none}
+
+
+/* =====================================================================
+   HERMES 2026 — Full interface upgrade
+   Depth, glass, type scale, softer geometry, refined motion
+   ===================================================================== */
+
+:root{
+  --radius-sm:12px;
+  --radius-md:16px;
+  --radius-lg:22px;
+  --radius-xl:28px;
+  --radius-pill:999px;
+  --shadow-sm:0 2px 8px rgba(0,0,0,.25);
+  --shadow-md:0 8px 28px rgba(0,0,0,.4);
+  --shadow-lg:0 20px 60px rgba(0,0,0,.55);
+  --glass:rgba(12,18,16,.72);
+  --glass-strong:rgba(8,14,12,.88);
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --ease-spring:cubic-bezier(.34,1.3,.64,1);
+}
+
+/* Global type & feel */
+html{color-scheme:dark}
+body{
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+}
+button,a,.chat-row,.status-row,.community-row,.nav-item{
+  transition:transform .18s var(--ease-out),background .18s ease,opacity .15s ease,box-shadow .2s ease,border-color .2s ease;
+}
+button:active:not(:disabled),.chat-row:active,.status-row:active,.community-row:active,.nav-item:active,.theme-card:active,.wp-tile:active{
+  transform:scale(.97);
+}
+
+/* ---- Auth 2026 ---- */
+.auth-screen{
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%,rgba(34,194,123,.18),transparent 55%),
+    radial-gradient(ellipse 60% 40% at 80% 90%,rgba(var(--gold-rgb),.08),transparent 50%),
+    linear-gradient(180deg,#060c0a 0%,#030605 100%);
+}
+.auth-card{
+  border-radius:var(--radius-xl);
+  border:1px solid rgba(255,255,255,.06);
+  background:linear-gradient(165deg,rgba(18,28,24,.94),rgba(8,14,12,.98));
+  box-shadow:var(--shadow-lg),inset 0 1px 0 rgba(255,255,255,.06);
+  padding:40px 32px;
+  backdrop-filter:blur(24px);
+  -webkit-backdrop-filter:blur(24px);
+}
+.auth-card h1{
+  font-size:clamp(32px,8vw,42px);
+  letter-spacing:-.03em;
+  background:linear-gradient(135deg,#fff 30%,rgba(255,255,255,.75));
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+}
+.auth-card input,.modal input,.modal textarea,.profile-modal-body input,.profile-modal-body textarea{
+  border-radius:var(--radius-md);
+  padding:15px 16px;
+  background:rgba(0,0,0,.35);
+  border:1px solid rgba(255,255,255,.08);
+  font-size:16px;
+  transition:border-color .2s,box-shadow .2s;
+}
+.auth-card input:focus,.modal input:focus,.modal textarea:focus{
+  border-color:rgba(34,194,123,.5);
+  box-shadow:0 0 0 4px rgba(34,194,123,.12);
+}
+.primary-btn{
+  border-radius:var(--radius-md);
+  padding:15px 18px;
+  font-size:15px;
+  background:linear-gradient(135deg,#2dd98a 0%,#12a263 100%);
+  box-shadow:0 6px 20px rgba(18,162,99,.28),inset 0 1px 0 rgba(255,255,255,.22);
+  border:0;
+}
+.primary-btn:active{transform:scale(.98)}
+.google-btn{
+  border-radius:var(--radius-md);
+  border:1px solid rgba(255,255,255,.12);
+  background:#faf8f4;
+  box-shadow:var(--shadow-sm);
+}
+.outline-btn{
+  border-radius:var(--radius-md);
+  border:1px solid rgba(255,255,255,.1);
+  background:rgba(255,255,255,.03);
+}
+
+/* ---- Bottom nav (mobile) 2026 glass pill ---- */
+@media(max-width:600px){
+  .sidebar{
+    height:calc(64px + env(safe-area-inset-bottom,0px));
+    padding:4px 10px env(safe-area-inset-bottom,0px);
+    background:var(--glass-strong);
+    -webkit-backdrop-filter:blur(28px) saturate(1.4);
+    backdrop-filter:blur(28px) saturate(1.4);
+    border-top:1px solid rgba(255,255,255,.06);
+    box-shadow:0 -8px 32px rgba(0,0,0,.35);
+  }
+  .sidebar .side-nav{
+    height:56px;
+    gap:2px;
+  }
+  .sidebar .side-nav .nav-item{
+    border-radius:14px;
+    gap:3px;
+    color:rgba(255,255,255,.45);
+    font-size:10px;
+    font-weight:600;
+    letter-spacing:.02em;
+  }
+  .sidebar .side-nav .nav-item .nav-icon svg{
+    width:24px;height:24px;
+    stroke-width:1.85;
+  }
+  .sidebar .side-nav .nav-item.active{
+    color:#5eebb0;
+    background:rgba(34,194,123,.14);
+    box-shadow:none;
+  }
+  .sidebar .side-nav .nav-item.active .nav-icon svg{
+    stroke-width:2.15;
+    filter:drop-shadow(0 0 8px rgba(34,194,123,.45));
+  }
+}
+
+/* ---- Top bar ---- */
+.topbar{
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(20px) saturate(1.3);
+  backdrop-filter:blur(20px) saturate(1.3);
+  border-bottom:1px solid rgba(255,255,255,.05);
+}
+.mobile-brand-name{
+  font-size:28px;
+  letter-spacing:-.01em;
+}
+.top-icon-btn{
+  width:40px;height:40px;
+  border-radius:50%;
+  background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.07);
+  color:rgba(255,255,255,.85);
+}
+.top-icon-btn:active{background:rgba(255,255,255,.1)}
+
+/* ---- Chat list rows ---- */
+.search-wrap{
+  border-radius:var(--radius-pill);
+  background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.06);
+  padding:12px 16px;
+  margin:0 4px 8px;
+}
+.search-wrap input{font-size:15px}
+.chat-row{
+  padding:14px 12px;
+  border-radius:var(--radius-md);
+  border-bottom:0;
+  margin:1px 4px;
+  gap:13px;
+}
+.chat-row:hover,.chat-row.selected{
+  background:rgba(255,255,255,.05);
+}
+.chat-row.selected::before{
+  width:3px;
+  border-radius:3px;
+  background:linear-gradient(180deg,#2dd98a,var(--gold));
+}
+.chat-row .avatar{
+  width:52px;height:52px;
+  font-size:18px;
+  box-shadow:0 0 0 1.5px rgba(var(--gold-rgb),.35),0 4px 12px rgba(0,0,0,.3);
+}
+.row-copy strong{
+  font-size:15.5px;
+  font-weight:600;
+  letter-spacing:-.01em;
+}
+.row-copy small{
+  font-size:13px;
+  color:rgba(255,255,255,.42);
+  margin-top:3px;
+}
+.chat-row.has-unread .row-copy strong{color:#fff;font-weight:700}
+.chat-row.has-unread .row-copy small{color:rgba(255,255,255,.65);font-weight:500}
+.unread-badge{
+  min-width:22px;height:22px;
+  border-radius:11px;
+  background:linear-gradient(135deg,#2dd98a,#0f9a5c);
+  color:#04140c;
+  font-size:11.5px;
+  font-weight:800;
+  box-shadow:0 2px 8px rgba(34,194,123,.35);
+}
+
+/* ---- Chat header ---- */
+.chat-header{
+  height:64px;
+  background:var(--glass-strong);
+  -webkit-backdrop-filter:blur(20px) saturate(1.3);
+  backdrop-filter:blur(20px) saturate(1.3);
+  border-bottom:1px solid rgba(255,255,255,.05);
+  padding:0 14px;
+}
+.chat-header .profile-copy strong{
+  font-size:18px;
+  letter-spacing:-.015em;
+}
+.chat-header .profile-copy small{
+  font-size:10px;
+  letter-spacing:.12em;
+  opacity:.85;
+}
+.chat-header .call-actions .hdr-btn{
+  width:42px;height:42px;
+  border-radius:50%;
+  background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.06);
+}
+
+/* ---- Messages ---- */
+.messages-area{
+  gap:6px;
+  padding:16px 14px 12px;
+  background:
+    radial-gradient(ellipse 70% 40% at 50% 0%,rgba(var(--gold-rgb),.04),transparent 60%),
+    linear-gradient(180deg,#050a08,#040706);
+}
+.message{max-width:min(82%,540px)}
+.message-bubble{
+  font-size:15.5px;
+  line-height:1.45;
+  padding:10px 14px;
+  border-radius:18px;
+  box-shadow:0 1px 2px rgba(0,0,0,.2);
+}
+.message.mine .message-bubble{
+  background:linear-gradient(160deg,#12805a 0%,#0a5c42 100%);
+  border:1px solid rgba(255,255,255,.08);
+  color:#f5fffa;
+  border-bottom-right-radius:5px;
+  box-shadow:0 2px 8px rgba(10,92,66,.25);
+}
+.message.theirs .message-bubble{
+  background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.05);
+  border-bottom-left-radius:5px;
+  color:#f0f4f2;
+}
+.message small{
+  font-size:10.5px;
+  color:rgba(255,255,255,.35);
+  padding:2px 6px;
+}
+.message-media,.media-link img{
+  border-radius:14px;
+  max-width:min(280px,72vw);
+  box-shadow:0 4px 16px rgba(0,0,0,.3);
+}
+.date-sep,.date-pill{
+  font-size:11.5px;
+  font-weight:600;
+  letter-spacing:.04em;
+  color:rgba(255,255,255,.4);
+  background:rgba(0,0,0,.35);
+  border:1px solid rgba(255,255,255,.06);
+  border-radius:var(--radius-pill);
+  padding:5px 12px;
+  margin:12px auto;
+  backdrop-filter:blur(8px);
+}
+
+/* ---- Composer (floating feel) ---- */
+.message-composer{
+  gap:8px;
+  padding:10px 12px max(12px,env(safe-area-inset-bottom));
+  background:var(--glass-strong);
+  -webkit-backdrop-filter:blur(24px) saturate(1.3);
+  backdrop-filter:blur(24px) saturate(1.3);
+  border-top:1px solid rgba(255,255,255,.05);
+}
+.message-composer input,
+.composer-main input,
+#message-input{
+  border-radius:var(--radius-pill);
+  padding:13px 18px;
+  font-size:16px;
+  background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.07);
+  color:#fff;
+}
+.message-composer input:focus,
+#message-input:focus{
+  border-color:rgba(34,194,123,.4);
+  box-shadow:0 0 0 3px rgba(34,194,123,.1);
+  background:rgba(255,255,255,.08);
+}
+.message-composer button[type=submit],
+#send-btn{
+  width:48px;height:48px;
+  border-radius:50%;
+  background:linear-gradient(135deg,#2dd98a,#12a263);
+  box-shadow:0 4px 14px rgba(18,162,99,.35);
+  border:0;
+}
+.attach-btn{
+  width:44px;height:44px;min-width:44px;
+  border-radius:50%;
+  background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.07);
+  color:rgba(255,255,255,.7);
+}
+.attachment-sheet{
+  border-radius:var(--radius-xl) var(--radius-xl) 0 0;
+  background:var(--glass-strong);
+  backdrop-filter:blur(24px);
+  border:1px solid rgba(255,255,255,.08);
+  box-shadow:var(--shadow-lg);
+}
+
+/* ---- Updates / status rows ---- */
+.status-row,.community-row{
+  padding:12px 8px;
+  border-radius:var(--radius-md);
+  border-bottom:0;
+  margin:1px 0;
+}
+.status-row:active,.community-row:active{
+  background:rgba(255,255,255,.05);
+}
+.ring{
+  padding:3px;
+  border-width:2.5px;
+}
+.ring.unseen{
+  border-color:#2dd98a;
+  box-shadow:0 0 0 3px rgba(34,194,123,.15);
+}
+.ring .avatar{width:54px;height:54px}
+.tab-head h2{
+  font-size:34px;
+  letter-spacing:-.03em;
+}
+.fab{
+  width:56px;height:56px;
+  border-radius:18px;
+  background:linear-gradient(145deg,#2dd98a,#12a263);
+  border:0;
+  box-shadow:0 8px 28px rgba(18,162,99,.4),0 0 0 4px rgba(34,194,123,.12);
+}
+.fab:active{transform:scale(.94)}
+
+/* ---- Call overlay 2026 ---- */
+.call-overlay{
+  background:#020504;
+}
+.call-stage{
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 20%,rgba(34,194,123,.12),transparent 55%),
+    radial-gradient(ellipse 60% 40% at 50% 100%,rgba(0,0,0,.6),transparent),
+    #050a08;
+}
+.call-e2e{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  margin:0 auto 10px;
+  padding:6px 14px;
+  border-radius:var(--radius-pill);
+  background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.1);
+  color:rgba(255,255,255,.75);
+  font-size:11.5px;
+  font-weight:600;
+  letter-spacing:.03em;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+.call-top h2{
+  font-family:var(--serif);
+  font-size:28px;
+  font-weight:600;
+  letter-spacing:-.01em;
+}
+.call-status{
+  font-size:14px;
+  color:rgba(255,255,255,.55);
+  letter-spacing:.02em;
+}
+.call-avatar{
+  width:120px;height:120px;
+  font-size:48px;
+  box-shadow:
+    0 0 0 3px rgba(var(--gold-rgb),.5),
+    0 0 0 14px rgba(var(--gold-rgb),.08),
+    0 20px 50px rgba(0,0,0,.5);
+}
+.call-control{
+  width:58px;height:58px;
+  border-radius:50%;
+  background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.12);
+  backdrop-filter:blur(8px);
+}
+.call-control.end-call{
+  background:linear-gradient(145deg,#e85a5a,#c42e2e);
+  border:0;
+  box-shadow:0 6px 20px rgba(196,46,46,.4);
+}
+.call-control.accept-call{
+  background:linear-gradient(145deg,#2dd98a,#12a263);
+  border:0;
+  box-shadow:0 6px 20px rgba(18,162,99,.4);
+}
+.call-controls .cc small{
+  font-size:11px;
+  color:rgba(255,255,255,.5);
+  margin-top:6px;
+}
+
+/* ---- Profile / settings sheets ---- */
+dialog.full-page,.profile-modal,.modal.full-page{
+  border-radius:0;
+  background:#050a08;
+}
+.page-top,.profile-modal-top{
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(16px);
+  backdrop-filter:blur(16px);
+  border-bottom:1px solid rgba(255,255,255,.05);
+  height:56px;
+}
+.profile-large-avatar{
+  width:120px;height:120px;
+  font-size:44px;
+  box-shadow:0 0 0 3px rgba(var(--gold-rgb),.4),0 12px 36px rgba(0,0,0,.4);
+}
+.set-section{
+  margin:16px 0;
+  padding:4px 0;
+}
+.set-row{
+  padding:14px 4px;
+  border-radius:var(--radius-sm);
+  border-bottom:1px solid rgba(255,255,255,.05);
+}
+.mini-btn{
+  border-radius:10px;
+  padding:8px 14px;
+  font-weight:600;
+  font-size:13px;
+}
+.mini-btn.strong{
+  background:linear-gradient(135deg,#2dd98a,#12a263);
+  color:var(--ink);
+  border:0;
+}
+.confirm-card{
+  border-radius:var(--radius-xl);
+  background:linear-gradient(180deg,#0e1815,#0a1210);
+  border:1px solid rgba(255,255,255,.08);
+  box-shadow:var(--shadow-lg);
+  padding:24px 22px;
+}
+.confirm-overlay{
+  background:rgba(0,0,0,.65);
+  backdrop-filter:blur(6px);
+}
+
+/* ---- Lock screen ---- */
+.lock-screen{
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 30%,rgba(34,194,123,.1),transparent 55%),
+    #030605;
+}
+.lock-badge{
+  filter:drop-shadow(0 8px 24px rgba(var(--gold-rgb),.3));
+}
+.key{
+  width:72px;height:72px;
+  border-radius:50%;
+  background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.08);
+  font-size:26px;
+  font-weight:500;
+  color:#fff;
+}
+.key:active{background:rgba(255,255,255,.14)}
+.key.ok{
+  background:linear-gradient(135deg,#2dd98a,#12a263);
+  border:0;
+  color:var(--ink);
+  font-size:15px;
+  font-weight:700;
+}
+.pass-dots span{
+  width:12px;height:12px;
+  border-radius:50%;
+  border:2px solid rgba(255,255,255,.3);
+  background:transparent;
+  transition:background .15s,border-color .15s,transform .15s var(--ease-spring);
+}
+.pass-dots span.on{
+  background:#2dd98a;
+  border-color:#2dd98a;
+  transform:scale(1.15);
+  box-shadow:0 0 10px rgba(34,194,123,.5);
+}
+
+/* ---- Toast ---- */
+.toast{
+  border-radius:var(--radius-pill);
+  padding:12px 20px;
+  font-size:13.5px;
+  font-weight:600;
+  background:rgba(20,28,24,.94);
+  color:#e8f5ec;
+  border:1px solid rgba(255,255,255,.1);
+  box-shadow:var(--shadow-md);
+  backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);
+}
+
+/* ---- Welcome / empty ---- */
+.welcome-chat h2,.placeholder-card h2{
+  font-size:clamp(28px,7vw,38px);
+  letter-spacing:-.03em;
+}
+.welcome-symbol,.welcome-logo{
+  width:72px;height:72px;
+  border-radius:22px;
+  box-shadow:0 8px 28px rgba(0,0,0,.4),0 0 0 1px rgba(var(--gold-rgb),.3);
+}
+
+/* ---- Admin rows ---- */
+.admin-row{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:12px 8px;
+  border-radius:var(--radius-md);
+  margin:2px 0;
+}
+.admin-row:hover{background:rgba(255,255,255,.04)}
+.admin-actions{display:flex;gap:6px;flex-wrap:wrap}
+
+/* ---- Desktop refinements ---- */
+@media(min-width:601px){
+  .sidebar{
+    background:linear-gradient(180deg,#0a1210,#070d0b);
+    border-right:1px solid rgba(255,255,255,.05);
+  }
+  .nav-item{
+    border-radius:12px;
+    padding:11px 12px;
+  }
+  .nav-item.active{
+    background:rgba(34,194,123,.12);
+    color:#5eebb0;
+  }
+  .conversation-panel{
+    background:#070d0b;
+    border-right:1px solid rgba(255,255,255,.05);
+  }
+  .chat-panel{background:#050a08}
+}
+
+/* Smooth page transitions already exist; boost them slightly */
+@keyframes pageIn{
+  from{transform:translateX(18px);opacity:0}
+  to{transform:none;opacity:1}
+}
+@keyframes sheetUp{
+  from{transform:translateY(24px);opacity:0}
+  to{transform:none;opacity:1}
+}
+dialog.full-page[open],.profile-modal[open]{
+  animation:pageIn .28s var(--ease-out);
+}
+.confirm-card{animation:sheetUp .24s var(--ease-out)}
+
+/* Reduce motion */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}

@@ -1193,7 +1193,7 @@ async function startCall(chat, mode) {
   callStarting = true; prepareAudioContext(); // must happen inside the tap
   try {
     resetCallState(); callMode = mode; callRole = "caller";
-    showCall(name, mode, "Starting…", "outgoing", other); callChatId = chat.id;
+    showCall(name, mode, "Calling…", "outgoing", other); callChatId = chat.id;
     const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(mode)]);
     localStream = media.stream; callMode = media.mode;
     $("call-overlay").classList.toggle("mode-video", callMode === "video");
@@ -1213,7 +1213,11 @@ async function startCall(chat, mode) {
       callerCandidates: [], calleeCandidates: []
     });
     pc._canSend = true; pc._queue.splice(0).forEach(pc._pushCandidate); // send routes gathered while the document was being created
-    setCallStatus("Ringing…"); startRing("outgoing");
+    setCallStatus("Calling…");
+    startRing("outgoing");
+    // Switch to "Ringing…" once the call document is live and the push has been requested
+    // (the remote phone is now being notified / can start its ringtone).
+    setTimeout(() => { if (activeCallRef && activeCallRef.id === callRef.id && !callConnected) setCallStatus("Ringing…"); }, 600);
     requestServerNotification("call", { conversationId: chat.id, callId: callRef.id });
     callUnsubscribers.push(onSnapshot(callRef, async snap => {
       const data = snap.data();
@@ -1513,16 +1517,25 @@ async function uploadAttachment(e) {
   try {
     for (const file of files) {
       toast(`Uploading ${file.name}…`);
-      const safeName = file.name.replace(/[^a-z0-9._-]/gi, "_");
+      let blob = file, type = file.type || "application/octet-stream", name = file.name;
+      // Compress photos so they send reliably on mobile networks (same path as status photos).
+      if (type.startsWith("image/") && !type.includes("gif") && typeof resizeImage === "function") {
+        try {
+          blob = await resizeImage(file, 1600);
+          type = "image/jpeg";
+          name = name.replace(/\.[^.]+$/, "") + ".jpg";
+        } catch (resizeErr) { console.warn("Image resize skipped:", resizeErr); blob = file; type = file.type || "image/jpeg"; }
+      }
+      const safeName = name.replace(/[^a-z0-9._-]/gi, "_");
       const path = `${chatAtStart.id}/${currentUser.uid}/${Date.now()}-${safeName}`;
-      const url = await uploadMedia(path, file, file.type || "application/octet-stream");
+      const url = await uploadMedia(path, blob, type);
       const messageRef = await addDoc(collection(db, "conversations", chatAtStart.id, "messages"), {
-        text: "", fileUrl: url, fileName: file.name, fileType: file.type || "application/octet-stream",
+        text: "", fileUrl: url, fileName: name, fileType: type,
         senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chatAtStart)
       });
       requestServerNotification("message", { conversationId: chatAtStart.id, messageId: messageRef.id });
       await setDoc(doc(db, "conversations", chatAtStart.id), {
-        lastMessage: "📎 " + file.name, updatedAt: serverTimestamp()
+        lastMessage: type.startsWith("image/") ? "📷 Photo" : ("📎 " + name), updatedAt: serverTimestamp()
       }, { merge: true });
     }
     toast(files.length === 1 ? "Attachment sent." : `${files.length} attachments sent.`);
@@ -1903,17 +1916,43 @@ async function ensureAdminChat(retry = true) {
 function openAdmin() { if (!isAdminUser()) return toast("Admin only."); renderAdmin(); openPage($("admin-dialog")); }
 async function renderAdmin() {
   const list = $("admin-list"); if (!list) return;
-  const chats = conversations.filter(c => c.adminChat && c.members.includes(currentUser.uid));
-  list.innerHTML = chats.length ? "" : '<p class="set-note">No members yet. People appear here after they sign in.</p>';
-  for (const chat of chats) {
-    const other = chat.members.find(id => id !== currentUser.uid), name = chat.memberNames?.[other] || "Member";
+  list.innerHTML = '<p class="set-note">Loading members…</p>';
+  // List every Hermes account (from users collection) so admin can see everyone, not only those with an Admin chat already.
+  let users = [];
+  try {
+    const snap = await getDocs(query(collection(db, "users"), limit(500)));
+    snap.forEach(d => { const data = d.data() || {}; if (d.id !== currentUser.uid) users.push({ uid: d.id, ...data }); });
+    users.sort((a, b) => String(a.displayName || a.email || "").localeCompare(String(b.displayName || b.email || ""), undefined, { sensitivity: "base" }));
+  } catch (error) {
+    console.warn("Admin user list:", error);
+    // Fallback: people who already have an Admin chat
+    const chats = conversations.filter(c => c.adminChat && c.members.includes(currentUser.uid));
+    users = chats.map(c => {
+      const other = c.members.find(id => id !== currentUser.uid);
+      return { uid: other, displayName: c.memberNames?.[other] || "Member", _chat: c };
+    });
+  }
+  list.innerHTML = users.length ? "" : '<p class="set-note">No members yet. People appear here after they sign in.</p>';
+  for (const u of users) {
+    const other = u.uid, name = u.displayName || u.email || u.phoneNumber || "Member";
     const row = el("div", "admin-row"), av = el("div", "avatar"), copy = el("div", "admin-copy"), strong = el("strong", "", name), small = el("small", "", "…");
     paintAvatar(av, name, other); copy.append(strong, small);
+    if (u.email) small.textContent = u.email;
+    else if (u.phoneNumber) small.textContent = u.phoneNumber;
     const actions = el("div", "admin-actions");
     const code = el("button", "mini-btn strong", "Send code"), open = el("button", "mini-btn", "Chat"), revoke = el("button", "mini-btn danger hidden", "Remove Gold");
     [code, open, revoke].forEach(b => (b.type = "button")); actions.append(code, open, revoke); row.append(av, copy, actions); list.append(row);
-    getUserDoc(other, true).then(d => { const g = goldActive(d); small.textContent = g ? `Gold until ${fmtDate(d.goldUntil)}` : "Not Gold"; if (g) strong.append(goldMark()); revoke.classList.toggle("hidden", !g); });
-    open.addEventListener("click", () => { closePage($("admin-dialog")); if ($("settings-dialog").open) closePage($("settings-dialog")); setTimeout(() => openChat(chat), 60); });
+    const g = goldActive(u);
+    if (g) { small.textContent = (small.textContent ? small.textContent + " · " : "") + `Gold until ${fmtDate(u.goldUntil)}`; strong.append(goldMark()); revoke.classList.remove("hidden"); }
+    else if (!small.textContent) small.textContent = "Not Gold";
+    open.addEventListener("click", async () => {
+      closePage($("admin-dialog")); if ($("settings-dialog")?.open) closePage($("settings-dialog"));
+      let chat = conversations.find(c => c.adminChat && c.members.includes(other));
+      if (!chat) {
+        try { await goldApi({ action: "lookup", email: u.email || "" }); chat = conversations.find(c => c.adminChat && c.members.includes(other)); } catch {}
+      }
+      if (chat) setTimeout(() => openChat(chat), 60); else toast("Open their Admin chat from the list after they sign in once.");
+    });
     code.addEventListener("click", async () => {
       if (!(await askConfirm(`Send a Gold code to ${name}?`, "A one-time 30-day code for this person is sent into their Hermes Admin chat. Only send it after you have confirmed their payment.", "Send code"))) return;
       code.disabled = true;
@@ -1986,24 +2025,38 @@ async function hashPasscode(passcode, salt, iter) {
 }
 async function saveLock(passcode, auto) {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 150000;
-  localStorage.setItem(LOCK_KEY, JSON.stringify({ salt: b64(salt), iter, hash: await hashPasscode(passcode, salt, iter), auto }));
+  localStorage.setItem(LOCK_KEY, JSON.stringify({ salt: b64(salt), iter, hash: await hashPasscode(passcode, salt, iter), auto, len: passcode.length }));
   localStorage.removeItem(FAIL_KEY);
 }
 async function checkPasscode(passcode) {
   const lock = readLock(); if (!lock) return true;
   return (await hashPasscode(passcode, unb64(lock.salt), lock.iter)) === lock.hash;
 }
-function buildKeypad(onSubmit) {
-  const wrap = el("div", "keypad"), dots = el("div", "pass-dots"); let value = "";
+function buildKeypad(onSubmit, opts = {}) {
+  // opts.autoUnlock: when true (lock screen), try the passcode as soon as 4–6 digits are entered — no OK needed.
+  const autoUnlock = !!opts.autoUnlock;
+  const wrap = el("div", "keypad"), dots = el("div", "pass-dots"); let value = "", busy = false;
   const paint = () => { dots.innerHTML = ""; for (let i = 0; i < 6; i++) dots.append(el("span", i < value.length ? "on" : "")); };
-  const press = d => { if (value.length < 6) { value += d; paint(); } };
+  const submit = async () => {
+    if (busy || value.length < 4) return;
+    busy = true; const v = value; value = ""; paint();
+    try { await onSubmit(v, wrap); } finally { busy = false; }
+  };
+  const expectedLen = (() => { try { const L = readLock(); return (L && L.len >= 4 && L.len <= 6) ? L.len : 0; } catch { return 0; } })();
+  const press = async d => {
+    if (value.length >= 6 || busy) return;
+    value += d; paint();
+    if (autoUnlock && value.length >= 4 && (expectedLen ? value.length === expectedLen : value.length === 6)) await submit();
+  };
   const grid = el("div", "keys");
-  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"].forEach(k => {
+  const keys = autoUnlock ? ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", ""] : ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"];
+  keys.forEach(k => {
+    if (!k) { grid.append(el("span", "key spacer")); return; }
     const b = el("button", "key" + (k === "OK" ? " ok" : ""), k); b.type = "button";
     b.addEventListener("click", async () => {
       if (k === "⌫") { value = value.slice(0, -1); paint(); }
-      else if (k === "OK") { if (value.length < 4) return toast("Use 4 to 6 digits."); const v = value; value = ""; paint(); await onSubmit(v, wrap); }
-      else press(k);
+      else if (k === "OK") { if (value.length < 4) return toast("Use 4 to 6 digits."); await submit(); }
+      else await press(k);
     }); grid.append(b);
   });
   wrap.append(dots, grid); paint();
@@ -2020,7 +2073,7 @@ function engageLock() {
     const n = (f.n || 0) + 1, until = n % 5 === 0 ? Date.now() + Math.min(15 * 60000, 30000 * 2 ** (n / 5 - 1)) : 0;
     localStorage.setItem(FAIL_KEY, JSON.stringify({ n, until })); wrap.shake(); navigator.vibrate?.(120);
     $("lock-sub").textContent = until ? "Too many wrong tries. Please wait." : "Wrong passcode. Try again.";
-  });
+  }, { autoUnlock: true });
   pad.append(keypad); $("lock-dots").classList.add("hidden"); screen.classList.remove("hidden"); document.body.classList.add("is-locked");
 }
 function unlockApp() { lockEngaged = false; $("lock-screen").classList.add("hidden"); document.body.classList.remove("is-locked"); }
@@ -2194,10 +2247,15 @@ document.body.insertAdjacentHTML("beforeend", `
 
 // ---- people picker helpers ----
 function myContacts(exclude = []) {
+  // People who can see your updates: anyone you have a 1:1 chat with, plus people who share a group with you.
+  // This mirrors WhatsApp-style "people who know you / have your number" as closely as Hermes can without device contact sync.
   const out = [], seen = new Set(exclude);
-  conversations.filter(c => !c.isGroup && !c.adminChat).forEach(c => {
-    const other = c.members.find(id => id !== currentUser.uid);
-    if (other && !seen.has(other)) { seen.add(other); out.push({ uid: other, name: c.memberNames?.[other] || "Hermes contact" }); }
+  conversations.filter(c => !c.adminChat).forEach(c => {
+    (c.members || []).forEach(id => {
+      if (id === currentUser.uid || seen.has(id)) return;
+      seen.add(id);
+      out.push({ uid: id, name: (c.memberNames && c.memberNames[id]) || "Hermes contact" });
+    });
   });
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
