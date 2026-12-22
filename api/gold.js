@@ -124,6 +124,22 @@ module.exports = async function handler(req, res) {
     const adminUser = await adminAccount();
     if (!adminUser || adminUser.uid !== decoded.uid) return reply(res, 403, { error: 'Admin only.' });
 
+    if (action === 'users') {
+      const users = []; let pageToken;
+      do {
+        const page = await admin.auth(app).listUsers(1000, pageToken); pageToken = page.pageToken;
+        const docs = page.users.length ? await db.getAll(...page.users.map(u => db.collection('users').doc(u.uid))) : [];
+        page.users.forEach((u, i) => {
+          if (u.uid === decoded.uid) return; const d = docs[i].data() || {};
+          users.push({ uid: u.uid, name: d.displayName || u.displayName || 'Hermes member', email: u.email || '', phone: d.phoneNumber || u.phoneNumber || '', goldUntil: Number(d.goldUntil) || 0, joined: Date.parse(u.metadata.creationTime) || 0 });
+        });
+      } while (pageToken);
+      return reply(res, 200, { ok: true, users: users.sort((a, b) => b.joined - a.joined) });
+    }
+    if (action === 'open') {
+      const target = await admin.auth(app).getUser(String(body.uid || ''));
+      return reply(res, 200, { ok: true, conversationId: await ensureChat(db, decoded.uid, target.uid, target.displayName || 'Hermes member') });
+    }
     if (action === 'lookup') {
       const email = String(body.email || '').trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reply(res, 400, { error: 'Enter a valid email address.' });
