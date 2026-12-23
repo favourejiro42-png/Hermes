@@ -1023,7 +1023,13 @@ function buildVoicePlayer(m) {
   });
   seek.addEventListener("input", () => { seeking = true; const t = total(); if (t) audio.currentTime = (Number(seek.value) / 1000) * t; paint(); });
   seek.addEventListener("change", () => { seeking = false; });
-  wrap.append(btn, seek, time); paint();
+  const track = el("div", "voice-track"), bars = Array.from({ length: 30 }, (_, i) => { const s = el("i"); s.style.height = 22 + Math.abs(Math.sin(i * 1.7 + known) * Math.cos(i * 0.6)) * 78 + "%"; return s; });
+  track.append(...bars, seek);
+  const speed = el("button", "voice-speed", "1×"); speed.type = "button"; let rate = 1;
+  speed.onclick = () => { rate = rate === 2 ? 1 : rate + 0.5; audio.defaultPlaybackRate = audio.playbackRate = rate; speed.textContent = rate + "×"; };
+  const fill = () => bars.forEach((b, i) => b.classList.toggle("on", i < (Number(seek.value) / 1000) * bars.length));
+  ["timeupdate", "pause", "ended"].forEach(t => audio.addEventListener(t, fill)); seek.addEventListener("input", fill);
+  wrap.append(btn, track, time, speed); paint();
   return wrap;
 }
 
@@ -2832,10 +2838,11 @@ document.body.insertAdjacentHTML("beforeend", `
 </dialog>
 <div id="status-viewer" class="status-viewer hidden">
   <div class="sv-bars" id="sv-bars"></div>
-  <div class="sv-head"><div id="sv-avatar" class="avatar"></div><div class="sv-who"><strong id="sv-name"></strong><small id="sv-time"></small></div><button id="sv-delete" class="sv-btn hidden" type="button" aria-label="Delete">${svg("trash")}</button><button id="sv-close" class="sv-btn" type="button" aria-label="Close">${svg("x")}</button></div>
+  <div class="sv-head"><button id="sv-close" class="sv-btn" type="button" aria-label="Back">←</button><div id="sv-avatar" class="avatar"></div><div class="sv-who"><strong id="sv-name"></strong><small id="sv-time"></small></div><button id="sv-more" class="sv-btn" type="button" aria-label="More">⋮</button><button id="sv-delete" class="hidden" type="button"></button></div>
   <div id="sv-stage" class="sv-stage"></div>
   <div id="sv-caption" class="sv-caption"></div>
   <div id="sv-foot" class="sv-foot hidden"><span>${svg("eye")}</span><b id="sv-views">0</b> views</div>
+  <form id="sv-bar" class="sv-actions"><div class="sv-reply"><input id="sv-input" placeholder="Reply" autocomplete="off" maxlength="1000"><button type="button" data-e="👍">👍</button><button type="button" data-e="🙏">🙏</button></div><button type="button" class="sv-round" id="sv-share" aria-label="Reshare">⇄</button><button type="button" class="sv-round" id="sv-like" aria-label="Like">♡</button></form>
   <div class="sv-tap prev" id="sv-prev"></div><div class="sv-tap next" id="sv-next"></div>
 </div>`);
 function openStatusAdd() {
@@ -2908,7 +2915,8 @@ function closeStatusViewer() { if (!sv) return; clearInterval(sv.timer); sv = nu
 function showStatusItem() {
   if (!sv) return; clearInterval(sv.timer); const g = sv.group, item = g.items[sv.i], mine = g.uid === currentUser.uid;
   const bars = $("sv-bars"); bars.innerHTML = ""; g.items.forEach((_, n) => { const b = el("div", "sv-bar"), f = el("i"); f.style.width = n < sv.i ? "100%" : "0"; b.append(f); bars.append(b); });
-  $("sv-name").textContent = mine ? "My status" : g.name; $("sv-time").textContent = timeAgo(item.createdAtMs); paintAvatar($("sv-avatar"), g.name, g.uid);
+  $("sv-name").textContent = mine ? "My status" : g.name; $("sv-time").textContent = timeAgo(item.createdAtMs) + (item.reshared ? " • ⇄ Reshared" : "");
+  $("sv-bar").classList.toggle("hidden", mine); $("sv-input").value = ""; $("sv-like").textContent = "♡"; paintAvatar($("sv-avatar"), g.name, g.uid);
   $("sv-caption").textContent = item.kind === "text" ? "" : (item.caption || ""); $("sv-delete").classList.toggle("hidden", !mine); $("sv-foot").classList.toggle("hidden", !mine);
   const stage = $("sv-stage"); stage.innerHTML = ""; stage.style.background = "#000"; sv.dur = 5000; sv.elapsed = 0; sv.paused = false; let video = null;
   if (item.kind === "text") { const c = STATUS_BGS[item.bg || 0]; stage.style.background = `linear-gradient(160deg,${c[0]},${c[1]})`; stage.append(el("div", "sv-text", item.text || "")); }
@@ -2924,6 +2932,41 @@ function showStatusItem() {
 }
 function nextStatusItem() { if (!sv) return; if (sv.i < sv.group.items.length - 1) { sv.i++; showStatusItem(); } else closeStatusViewer(); }
 function prevStatusItem() { if (!sv) return; if (sv.i > 0) { sv.i--; showStatusItem(); } else { sv.elapsed = 0; showStatusItem(); } }
+const svPause = on => { if (!sv) return; sv.paused = on; const v = $("sv-stage").querySelector("video"); if (on) v?.pause(); else v?.play().catch(() => {}); };
+async function svSend(text) {
+  if (!sv) return false;
+  const uid = sv.group.uid, item = sv.group.items[sv.i];
+  const chat = conversations.find(c => !c.isGroup && !c.adminChat && c.members.includes(uid));
+  if (!chat) { toast("Start a chat with them first."); return false; }
+  try {
+    const quote = "Update: " + (item.caption || item.text || (item.kind === "video" ? "Video" : "Photo")).slice(0, 80);
+    const ref = await addDoc(collection(db, "conversations", chat.id, "messages"), { text: "", enc: await E2E.seal(chat, { text, replyText: quote }), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chat) });
+    requestServerNotification("message", { conversationId: chat.id, messageId: ref.id });
+    await setDoc(doc(db, "conversations", chat.id), { lastMessage: "🔒 Message", updatedAt: serverTimestamp() }, { merge: true });
+    toast("Sent."); return true;
+  } catch (e) { toast("Not sent: " + e.message); return false; }
+}
+$("sv-bar").addEventListener("submit", async e => { e.preventDefault(); const t = $("sv-input").value.trim(); if (t && await svSend(t)) { $("sv-input").value = ""; $("sv-input").blur(); } });
+$("sv-input").addEventListener("focus", () => svPause(true)); $("sv-input").addEventListener("blur", () => svPause(false));
+$("sv-bar").querySelectorAll("[data-e]").forEach(b => b.addEventListener("click", () => svSend(b.dataset.e)));
+$("sv-like").addEventListener("click", async () => { if ($("sv-like").textContent === "♡" && await svSend("❤️")) $("sv-like").textContent = "❤️"; });
+$("sv-share").addEventListener("click", async () => {
+  if (!sv) return; const item = sv.group.items[sv.i]; svPause(true);
+  if (await askConfirm("Reshare this update?", "Your contacts will see it until the original expires.", "Reshare")) {
+    try {
+      const { id, ...copy } = item;
+      await addDoc(collection(db, "statuses"), { ...copy, uid: currentUser.uid, name: currentProfile.displayName || "Hermes member", reshared: true, createdAt: serverTimestamp(), createdAtMs: Date.now(), viewers: myContacts().map(c => c.uid) });
+      toast("Reshared.");
+    } catch (e) { toast("Could not reshare: " + e.message); }
+  }
+  svPause(false);
+});
+$("sv-more").addEventListener("click", () => {
+  if (!sv) return;
+  if (sv.group.uid === currentUser.uid) return $("sv-delete").click();
+  const chat = conversations.find(c => !c.isGroup && c.members.includes(sv.group.uid));
+  if (chat) { closeStatusViewer(); openChatWhenReady(chat.id); } else toast("No chat with them yet.");
+});
 $("sv-next").addEventListener("click", nextStatusItem); $("sv-prev").addEventListener("click", prevStatusItem); $("sv-close").addEventListener("click", closeStatusViewer);
 ["sv-next", "sv-prev"].forEach(id => { const n = $(id); n.addEventListener("pointerdown", () => { if (sv) { sv.paused = true; sv.video?.pause?.(); } }); ["pointerup", "pointercancel", "pointerleave"].forEach(t => n.addEventListener(t, () => { if (sv) { sv.paused = false; sv.video?.play?.().catch(() => {}); } })); });
 $("sv-delete").addEventListener("click", async () => {
