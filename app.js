@@ -587,7 +587,7 @@ function loadConversations() {
 function renderConversations() {
   const term = $("chat-search").value.toLowerCase();
   const list = $("conversation-list");
-  const filtered = conversations.filter(c => (c.memberNames?.[currentUser.uid === c.members?.[0] ? c.members?.[1] : c.members?.[0]] || c.lastMessage || "").toLowerCase().includes(term));
+  const filtered = conversations.filter(c => (chatTitle(c) + " " + (c.lastMessage || "")).toLowerCase().includes(term));
   queueMicrotask(renderUnreadBadges);
   if (!filtered.length) {
     list.innerHTML = `<div class="empty-state compact"><div class="empty-icon">✉</div><strong>${term ? "No matching conversations" : "Your chats will live here"}</strong><p>${term ? "Try another name or message." : "Start a conversation with someone on Hermes."}</p></div>`;
@@ -597,7 +597,7 @@ function renderConversations() {
   const pinned = c => (c.adminChat && !isAdminUser() ? 1 : 0);
   filtered.sort((a,b)=> pinned(b) - pinned(a) || (b.updatedAt?.seconds||0)-(a.updatedAt?.seconds||0)).forEach(c => {
     const other = c.members.find(id => id !== currentUser.uid);
-    const name = c.isGroup ? (c.name || "Group chat") : (c.memberNames?.[other] || "Hermes contact");
+    const name = chatTitle(c);
     const row = document.createElement("div");
     row.className = "chat-row" + (activeChat?.id === c.id ? " selected" : ""); row.dataset.id = c.id;
     row.innerHTML = `<div class="avatar">${initials(name)}</div><div class="row-copy"><strong></strong><small></small></div>`;
@@ -613,9 +613,24 @@ function renderConversations() {
 }
 $("chat-search").addEventListener("input", renderConversations);
 
+const namesKey = () => "hermes-names:" + currentUser.uid;
+function savedNames() { try { return JSON.parse(localStorage.getItem(namesKey()) || "{}"); } catch { return {}; } }
+function nameOf(uid, fallback) { return savedNames()[uid] || fallback; }
+function renameContact(chat, uid) {
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card pass-card"), input = el("input", "rename-input");
+  input.value = savedNames()[uid] || ""; input.placeholder = chat.memberNames?.[uid] || "Name"; input.maxLength = 40;
+  const save = el("button", "mini-btn strong", "Save name"), cancel = el("button", "link-btn", "Cancel");
+  save.onclick = () => {
+    const all = savedNames(), v = input.value.trim(); if (v) all[uid] = v; else delete all[uid];
+    try { localStorage.setItem(namesKey(), JSON.stringify(all)); } catch { return toast("Could not save the name."); }
+    overlay.remove(); renderConversations(); const n = chatTitle(chat); $("contact-name").textContent = n; toast(v ? "Name saved. Only you see it." : "Using their own name.");
+  };
+  cancel.onclick = () => overlay.remove();
+  card.append(el("h3", "", "Rename contact"), el("p", "", "Only you see this. Leave it empty to use their own name."), input, save, cancel); overlay.append(card); topHost().append(overlay); input.focus();
+}
 function chatTitle(chat) {
   const other = chat.members.find(id => id !== currentUser.uid);
-  return chat.isGroup ? (chat.name || "Group chat") : (chat.memberNames?.[other] || "Hermes contact");
+  return chat.isGroup ? (chat.name || "Group chat") : nameOf(other, chat.memberNames?.[other] || "Hermes contact");
 }
 function closeChat() {
   cancelRecording(); selectedIds.clear(); window.hermesEdit = null;
@@ -817,7 +832,7 @@ function buildMessage(id, m) {
       bubble.addEventListener("click", () => { if (!selectedIds.size && activeChat) startCall(activeChat, m.callMode === "video" ? "video" : "audio"); });
     }
   } else {
-    if (activeChat?.isGroup && !mine) { const label = el("small", "sender-name", (activeChat.memberNames || {})[m.senderId] || "Member"); label.style.color = senderColor(m.senderId); wrap.append(label); }
+    if (activeChat?.isGroup && !mine) { const label = el("small", "sender-name", nameOf(m.senderId, (activeChat.memberNames || {})[m.senderId] || "Member")); label.style.color = senderColor(m.senderId); wrap.append(label); }
     if (m.replyText) wrap.append(el("small", "reply-quote", "↪ " + m.replyText));
     const body = el("div", "message-bubble");
     if (m.text) { wrap._textEl = el("div", "message-text", m.text); body.append(wrap._textEl); }
@@ -1037,16 +1052,64 @@ function beep(freqs, ms, volume = 0.12) {
     freqs.forEach(f => { const osc = audioCtx.createOscillator(); osc.type = "sine"; osc.frequency.value = f; osc.connect(gain); osc.start(now); osc.stop(now + ms / 1000 + 0.02); });
   } catch {}
 }
+// ---- Your own tones, kept on this phone ----
+function toneStore(mode, run) {
+  return new Promise((res, rej) => {
+    const open = indexedDB.open("hermes-tones", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("t");
+    open.onerror = () => rej(open.error);
+    open.onsuccess = () => { const q = run(open.result.transaction("t", mode).objectStore("t")); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); };
+  });
+}
+let toneSource = null, toneTurn = 0;
+async function playOwnTone(kind, turn) {
+  try {
+    const saved = await toneStore("readonly", s => s.get(kind)); if (!saved || !audioCtx) return;
+    const buffer = await audioCtx.decodeAudioData(await saved.file.arrayBuffer());
+    await audioCtx.resume();
+    if (turn !== toneTurn || audioCtx.state !== "running") return; // call moved on, or sound is blocked: keep the beeps
+    clearInterval(ringTone);
+    ringTone = kind === "incoming" ? setInterval(() => navigator.vibrate?.([350, 150, 350]), 2600) : setInterval(() => {}, 60000);
+    toneSource = audioCtx.createBufferSource(); toneSource.buffer = buffer; toneSource.loop = true; toneSource.connect(audioCtx.destination); toneSource.start();
+  } catch (e) { console.warn("Own tone", e); }
+}
+function addToneSettings() {
+  const toggle = $("set-ringtone"); if (!toggle || $("tone-rows")) return;
+  const box = el("div"); box.id = "tone-rows";
+  [["incoming", "My ringtone", "Plays when someone calls you"], ["outgoing", "My calling tone", "You hear it while their phone rings"]].forEach(([kind, title, note]) => {
+    const row = el("div", "set-row"), copy = el("div"), small = el("small", "", note), pair = el("div", "btn-pair");
+    const pick = el("button", "mini-btn strong", "Choose"), reset = el("button", "mini-btn", "Default"), input = el("input", "hidden");
+    pick.type = reset.type = "button"; input.type = "file"; input.accept = "audio/*";
+    const show = saved => { small.textContent = saved ? saved.name : note; reset.classList.toggle("hidden", !saved); };
+    pick.onclick = () => input.click();
+    reset.onclick = async () => { await toneStore("readwrite", s => s.delete(kind)); show(); };
+    input.onchange = async () => {
+      const file = input.files[0]; input.value = ""; if (!file) return;
+      if (file.size > 10 * 1024 * 1024) return toast("Choose a sound under 10 MB.");
+      try {
+        prepareAudioContext(); await audioCtx.decodeAudioData(await file.arrayBuffer()); // make sure it can play
+        const saved = { name: file.name, file }; await toneStore("readwrite", s => s.put(saved, kind)); show(saved); toast("Tone saved.");
+      } catch { toast("That sound can’t be played here. Try an MP3."); }
+    };
+    copy.append(el("strong", "", title), small); pair.append(pick, reset); row.append(copy, pair, input); box.append(row);
+    show(); toneStore("readonly", s => s.get(kind)).then(show).catch(() => {});
+  });
+  (toggle.closest(".set-row") || toggle.parentElement).after(box);
+}
 function startRing(kind) {
   stopRing();
+  const turn = toneTurn;
+  if (localStorage.getItem("hermes-ringtone") !== "0") playOwnTone(kind, turn);
+  const american = /^America\//.test(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
   const tick = () => {
     if (localStorage.getItem("hermes-ringtone") === "0") { if (kind === "incoming") navigator.vibrate?.([350, 150, 350]); return; }
     if (kind === "incoming") { beep([440, 480], 900, 0.14); navigator.vibrate?.([350, 150, 350]); }
-    else beep([425], 1000, 0.08);
+    else if (american) beep([440, 480], 2000, 0.09);
+    else { beep([400, 450], 400, 0.09); setTimeout(() => { if (ringTone) beep([400, 450], 400, 0.09); }, 600); }
   };
-  tick(); ringTone = setInterval(tick, kind === "incoming" ? 2600 : 3200);
+  tick(); ringTone = setInterval(tick, kind === "incoming" ? 2600 : american ? 6000 : 3000);
 }
-function stopRing() { if (ringTone) { clearInterval(ringTone); ringTone = null; } navigator.vibrate?.(0); }
+function stopRing() { toneTurn++; try { toneSource?.stop(); } catch {} toneSource = null; if (ringTone) { clearInterval(ringTone); ringTone = null; } navigator.vibrate?.(0); }
 async function keepScreenAwake() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
 function releaseScreen() { try { wakeLock?.release(); } catch {} wakeLock = null; }
 
@@ -1204,7 +1267,7 @@ async function startCall(chat, mode) {
   if (chat.isGroup || chat.members.length !== 2) return toast("Voice and video calls are currently one-to-one only.");
   if (rec) return toast("Finish your voice note before calling.");
   const other = chat.members.find(id => id !== currentUser.uid);
-  const name = chat.memberNames?.[other] || "Hermes contact";
+  const name = chatTitle(chat);
   callStarting = true; prepareAudioContext(); // must happen inside the tap
   try {
     resetCallState(); callMode = mode; callRole = "caller";
@@ -1257,7 +1320,7 @@ async function acceptIncomingCall(callRef, data) {
   try {
     activeCallRef = callRef; callRole = "callee"; callMode = data.mode || "audio"; callConnected = false; incomingCallSnapshot = null;
     answerApplied = false; callEnding = false; callSeconds = 0;
-    showCall(data.callerName || "Hermes contact", callMode, "Connecting…", "active", data.callerId); callChatId = data.conversationId || null;
+    showCall(nameOf(data.callerId, data.callerName || "Hermes contact"), callMode, "Connecting…", "active", data.callerId); callChatId = data.conversationId || null;
     const [, media] = await Promise.all([loadTurnConfiguration(), getMedia(callMode)]);
     localStream = media.stream;
     $("local-video").srcObject = localStream; $("local-video").play?.().catch(() => {});
@@ -1378,7 +1441,7 @@ function handleIncomingCallChange(change) {
   if (activeCallRef || callStarting || incomingCallSnapshot || gcall) { updateDoc(change.doc.ref, { status: "declined", busy: true }).catch(() => {}); return; }
   incomingCallSnapshot = { ref: change.doc.ref, data };
   callMode = data.mode || "audio";
-  showCall(data.callerName || "Hermes contact", callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming", data.callerId);
+  showCall(nameOf(data.callerId, data.callerName || "Hermes contact"), callMode, callMode === "video" ? "Incoming video call" : "Incoming voice call", "incoming", data.callerId);
   prepareAudioContext(); startRing("incoming");
   updateDoc(change.doc.ref, { ringingAt: serverTimestamp() }).catch(() => {}); // tells the caller this phone is ringing
   clearTimeout(incomingDismissTimer);
@@ -1871,6 +1934,7 @@ $("perm-mic-btn").addEventListener("click", async () => { try { (await navigator
 $("perm-cam-btn").addEventListener("click", async () => { try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()); } catch (e) { toast(mediaErrorMessage(e)); } refreshPermissions(); });
 $("perm-notif-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
 $("set-push-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
+addToneSettings();
 $("set-ringtone").addEventListener("change", e => localStorage.setItem("hermes-ringtone", e.target.checked ? "1" : "0"));
 $("set-showphone").addEventListener("change", async e => {
   try { await setDoc(doc(db, "users", currentUser.uid), { showPhone: e.target.checked }, { merge: true }); currentProfile.showPhone = e.target.checked; userDocs.delete(currentUser.uid); toast(e.target.checked ? "Your number is visible on your profile." : "Your number is hidden."); }
@@ -1999,6 +2063,9 @@ function openContactProfile(chat) {
   $("contact-msg").onclick = () => closePage($("contact-dialog"));
   $("contact-voice").onclick = () => { closePage($("contact-dialog")); setTimeout(() => startCall(chat, "audio"), 80); };
   $("contact-video").onclick = () => { closePage($("contact-dialog")); setTimeout(() => startCall(chat, "video"), 80); };
+  let rename = $("contact-rename");
+  if (!rename) { rename = el("button", "link-btn", "Rename contact"); rename.id = "contact-rename"; rename.type = "button"; nameEl.after(rename); }
+  rename.classList.toggle("hidden", !!chat.adminChat); rename.onclick = () => renameContact(chat, otherId);
   openPage($("contact-dialog"));
 }
 $("contact-avatar").addEventListener("click", () => {
@@ -2245,7 +2312,7 @@ function myContacts(exclude = []) {
   const out = [], seen = new Set(exclude);
   conversations.filter(c => !c.isGroup && !c.adminChat).forEach(c => {
     const other = c.members.find(id => id !== currentUser.uid);
-    if (other && !seen.has(other)) { seen.add(other); out.push({ uid: other, name: c.memberNames?.[other] || "Hermes contact" }); }
+    if (other && !seen.has(other)) { seen.add(other); out.push({ uid: other, name: chatTitle(c) }); }
   });
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -2728,7 +2795,7 @@ async function loadStatuses() {
     ]);
     const byId = new Map(); [mine, others].forEach(snap => snap.forEach(d => { const v = d.data(); if (Number(v.expiresAtMs) > Date.now()) byId.set(d.id, { id: d.id, ...v }); }));
     const groups = new Map();
-    [...byId.values()].sort((a, b) => a.createdAtMs - b.createdAtMs).forEach(it => { if (!groups.has(it.uid)) groups.set(it.uid, { uid: it.uid, name: it.name || "Hermes member", items: [] }); groups.get(it.uid).items.push(it); });
+    [...byId.values()].sort((a, b) => a.createdAtMs - b.createdAtMs).forEach(it => { if (!groups.has(it.uid)) groups.set(it.uid, { uid: it.uid, name: nameOf(it.uid, it.name || "Hermes member"), items: [] }); groups.get(it.uid).items.push(it); });
     statusGroups = [...groups.values()]; renderStatusList(groups.get(currentUser.uid));
   } catch (e) { toast("Updates unavailable: " + e.message); }
 }
