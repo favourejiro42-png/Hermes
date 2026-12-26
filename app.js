@@ -429,6 +429,7 @@ $("profile-photo-remove").addEventListener("click", async () => {
 
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
+  $("boot-splash")?.remove();
   $("auth-screen").classList.toggle("hidden", !!user);
   $("app-screen").classList.toggle("hidden", !user);
   if (!user) { unreadSubs.forEach(v => { try { v.unsub(); } catch {} }); unreadSubs.clear(); unreadMsgs.clear(); readAt.clear(); readsLoaded = null; if (gcall) leaveGroupCall(true); gcWatchers.forEach(u => { try { u(); } catch {} }); gcWatchers.clear(); gcCalls.clear(); unlockApp(); currentProfile = {}; document.body.dataset.theme = "silver"; document.body.classList.remove("is-gold"); if (stopPlanWatch) { stopPlanWatch(); stopPlanWatch = null; } cancelRecording(); document.body.classList.remove("chat-open"); activeChat = null; if (stopChats) stopChats(); if (stopMessages) stopMessages(); if (incomingCallUnsubscribe) incomingCallUnsubscribe(); incomingCallUnsubscribe = null; if (activeCallRef) finishCall(false); return; }
@@ -438,11 +439,11 @@ onAuthStateChanged(auth, async (user) => {
   $("side-avatar").textContent = initials(name);
   $("mobile-profile").textContent = initials(name);
   const userRef = doc(db, "users", user.uid);
-  const userSnap = await getDoc(userRef);
-  if (!userSnap.exists()) await setDoc(userRef, { uid:user.uid, displayName:name, email:user.email, photoURL:user.photoURL||"", createdAt:serverTimestamp(), lastSeen:serverTimestamp() });
-  currentProfile = userSnap.data() || {};
+  const userSnap = await getDoc(userRef).catch(() => null);
+  if (userSnap && !userSnap.exists() && !userSnap.metadata.fromCache) await setDoc(userRef, { uid:user.uid, displayName:name, email:user.email, photoURL:user.photoURL||"", createdAt:serverTimestamp(), lastSeen:serverTimestamp() });
+  currentProfile = userSnap?.data() || {};
   setCachedPhoto(user.uid, currentProfile.photoURL); paintSelfAvatars(); applyTheme();
-  if (readLock() && !goldActive(currentProfile)) unlockApp(); // the lock is a Gold feature
+  if (userSnap?.exists() && readLock() && !goldActive(currentProfile)) unlockApp(); // the lock is a Gold feature
   ensureAdminChat(); watchOwnPlan(user.uid);
   loadConversations(); scheduleAutoRelayCheck();
   watchIncomingCalls();
@@ -587,7 +588,7 @@ function loadConversations() {
 function renderConversations() {
   const term = $("chat-search").value.toLowerCase();
   const list = $("conversation-list");
-  const filtered = conversations.filter(c => (chatTitle(c) + " " + (c.lastMessage || "")).toLowerCase().includes(term));
+  const filtered = conversations.filter(c => (chatTitle(c) + " " + previewOf(c)).toLowerCase().includes(term));
   queueMicrotask(renderUnreadBadges);
   if (!filtered.length) {
     list.innerHTML = `<div class="empty-state compact"><div class="empty-icon">✉</div><strong>${term ? "No matching conversations" : "Your chats will live here"}</strong><p>${term ? "Try another name or message." : "Start a conversation with someone on Hermes."}</p></div>`;
@@ -606,7 +607,7 @@ function renderConversations() {
     else if (c.communityId) nameNode.append(el("span", "official-tag community-tag", "COMMUNITY"));
     else if (!c.isGroup) getUserDoc(other).then(d => { if (goldActive(d)) nameNode.append(goldMark()); });
     if (c.isGroup) paintGroupAvatar(row.querySelector(".avatar"), c); else paintAvatar(row.querySelector(".avatar"), name, other);
-    row.querySelector("small").textContent = c.lastMessage || "Start the conversation";
+    row.querySelector("small").textContent = previewOf(c);
     row.addEventListener("click", () => openChat(c));
     list.appendChild(row);
   });
@@ -627,6 +628,21 @@ function renameContact(chat, uid) {
   };
   cancel.onclick = () => overlay.remove();
   card.append(el("h3", "", "Rename contact"), el("p", "", "Only you see this. Leave it empty to use their own name."), input, save, cancel); overlay.append(card); topHost().append(overlay); input.focus();
+}
+const previews = new Map();
+function previewOf(c) {
+  if (c.lastMessage !== "Message" && c.lastMessage !== "🔒 Message") return c.lastMessage || "Start the conversation";
+  const stamp = String(c.updatedAt?.toMillis?.() || 0);
+  let hit = previews.get(c.id);
+  if (!hit || hit.stamp !== stamp) {
+    hit = { stamp, text: hit?.text || "Message" }; previews.set(c.id, hit);
+    getDocs(query(collection(db, "conversations", c.id, "messages"), orderBy("createdAt", "desc"), limit(1))).then(async s => {
+      if (!s.docs.length) return;
+      const m = await E2E.open(s.docs[0].data());
+      if (m.text) { hit.text = m.text; renderConversations(); }
+    }).catch(() => previews.delete(c.id));
+  }
+  return hit.text;
 }
 function chatTitle(chat) {
   const other = chat.members.find(id => id !== currentUser.uid);
@@ -762,7 +778,7 @@ function syncComposerButtons() {
   $("voice-message-btn")?.classList.toggle("hidden", hasText && !rec);
 }
 function messageTime(m) {
-  return (m.e2ee ? "🔒 " : "") + (m.createdAt?.toDate ? m.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+  return (m.createdAt?.toDate ? m.createdAt.toDate().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
 }
 function buildFileBlock(m) {
   if (m.fileKey) return lockedMedia(m, "fileUrl", "fileKey", m.fileType, buildFileBlock);
@@ -969,7 +985,7 @@ async function sendMessage(event) {
       text: "", enc: await E2E.seal(chat, { text, ...(reply ? { replyText: reply.text } : {}) }), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chat), ...(reply ? { replyTo: reply.id } : {})
     });
     window.hermesReply = null; refreshBanner();
-    await setDoc(doc(db, "conversations", chat.id), { lastMessage: "🔒 Message", updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(doc(db, "conversations", chat.id), { lastMessage: "Message", updatedAt: serverTimestamp() }, { merge: true });
     requestServerNotification("message", { conversationId: chat.id, messageId: messageRef.id });
   } catch (error) { toast("Message not sent: " + error.message); if (activeChat?.id === chat.id && input) { input.value = text; syncComposerButtons(); } }
 }
@@ -2942,7 +2958,7 @@ async function svSend(text) {
     const quote = "Update: " + (item.caption || item.text || (item.kind === "video" ? "Video" : "Photo")).slice(0, 80);
     const ref = await addDoc(collection(db, "conversations", chat.id, "messages"), { text: "", enc: await E2E.seal(chat, { text, replyText: quote }), senderId: currentUser.uid, createdAt: serverTimestamp(), ...expiryFields(chat) });
     requestServerNotification("message", { conversationId: chat.id, messageId: ref.id });
-    await setDoc(doc(db, "conversations", chat.id), { lastMessage: "🔒 Message", updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(doc(db, "conversations", chat.id), { lastMessage: "Message", updatedAt: serverTimestamp() }, { merge: true });
     toast("Sent."); return true;
   } catch (e) { toast("Not sent: " + e.message); return false; }
 }
@@ -3122,3 +3138,12 @@ document.addEventListener("click", e => { if (!e.target.closest("#chat-menu-pop"
 
 // ---- app feel: tiny haptic tick on tab taps ----
 document.querySelectorAll(".nav-item").forEach(b => b.addEventListener("click", () => navigator.vibrate?.(6)));
+
+// ---- Open without internet: one service worker handles both notifications and saved files ----
+if ("serviceWorker" in navigator) (async () => {
+  if (!(await navigator.serviceWorker.getRegistration("/"))) await navigator.serviceWorker.register("/OneSignalSDKWorker.js", { scope: "/" });
+  const reg = await navigator.serviceWorker.ready;
+  // save what this first visit already loaded
+  const save = () => reg.active?.postMessage({ hermesSave: ["/", ...performance.getEntriesByType("resource").map(r => r.name)] });
+  setTimeout(save, 4000); setTimeout(save, 15000);
+})().catch(e => console.warn("Offline setup", e));

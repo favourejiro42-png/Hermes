@@ -30,7 +30,7 @@ export function ready() {
       me = { id: crypto.randomUUID(), priv: pair.privateKey, pub: await S.exportKey("jwk", pair.publicKey) };
       await idb("readwrite", s => s.put(me, uid));
     }
-    await setDoc(doc(db, "users", uid, "devices", me.id), { pub: me.pub });
+    setDoc(doc(db, "users", uid, "devices", me.id), { pub: me.pub }).catch(e => console.warn("Key publish", e)); // queued while offline
     return me;
   })();
   mine.catch(() => (mine = null));
@@ -55,7 +55,7 @@ export async function open(m) {
     const raw = await dec(await shared(me.priv, m.enc.spk), slot.iv, unb64(slot.k));
     const key = await S.importKey("raw", raw, AES, false, ["decrypt"]);
     return { ...m, ...JSON.parse(new TextDecoder().decode(await dec(key, m.enc.iv, unb64(m.enc.ct)))), e2ee: true };
-  } catch { return { ...m, text: "🔒 This message can’t be read on this phone." }; }
+  } catch { return { ...m, text: "This message can’t be read on this phone." }; }
 }
 // Wraps a message listener so messages are decrypted, in order, before they are drawn.
 export function decrypted(handler) {
