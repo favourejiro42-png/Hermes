@@ -607,7 +607,9 @@ function renderConversations() {
     else if (c.communityId) nameNode.append(el("span", "official-tag community-tag", "COMMUNITY"));
     else if (!c.isGroup) getUserDoc(other).then(d => { if (goldActive(d)) nameNode.append(goldMark()); });
     if (c.isGroup) paintGroupAvatar(row.querySelector(".avatar"), c); else paintAvatar(row.querySelector(".avatar"), name, other);
-    row.querySelector("small").textContent = previewOf(c);
+    const small = row.querySelector("small"); small.textContent = previewOf(c);
+    if (previews.get(c.id)?.mine) small.prepend(el("span", "tick", "✓ "));
+    row.append(el("time", "row-time", listTime(c)));
     row.addEventListener("click", () => openChat(c));
     list.appendChild(row);
   });
@@ -631,18 +633,28 @@ function renameContact(chat, uid) {
 }
 const previews = new Map();
 function previewOf(c) {
-  if (c.lastMessage !== "Message" && c.lastMessage !== "🔒 Message") return c.lastMessage || "Start the conversation";
+  const raw = c.lastMessage || "";
+  if (!raw) return "Start the conversation";
+  const locked = raw === "Message" || raw === "🔒 Message";
+  const shown = /^📎 .*\.(jpe?g|png|webp|heic|gif)$/i.test(raw) ? "📷 Photo" : raw;
+  if (/^(Voice|Video|Group) (voice |video )?call/i.test(raw)) return shown;
   const stamp = String(c.updatedAt?.toMillis?.() || 0);
   let hit = previews.get(c.id);
   if (!hit || hit.stamp !== stamp) {
-    hit = { stamp, text: hit?.text || "Message" }; previews.set(c.id, hit);
+    hit = { stamp, text: hit?.text || "Message", mine: false }; previews.set(c.id, hit);
     getDocs(query(collection(db, "conversations", c.id, "messages"), orderBy("createdAt", "desc"), limit(1))).then(async s => {
       if (!s.docs.length) return;
       const m = await E2E.open(s.docs[0].data());
-      if (m.text) { hit.text = m.text; renderConversations(); }
+      hit.mine = m.senderId === currentUser.uid; if (m.text) hit.text = m.text;
+      renderConversations();
     }).catch(() => previews.delete(c.id));
   }
-  return hit.text;
+  return locked ? hit.text : shown;
+}
+function listTime(c) {
+  const d = c.updatedAt?.toDate?.(); if (!d) return "";
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : days === 1 ? "Yesterday" : d.toLocaleDateString();
 }
 function chatTitle(chat) {
   const other = chat.members.find(id => id !== currentUser.uid);
@@ -1502,6 +1514,7 @@ function callHistoryRow(v) {
 
 function showNewChat() { $("find-result").textContent = ""; $("contact-email").value = ""; $("new-chat-dialog").showModal(); }
 $("new-chat-btn").addEventListener("click", showNewChat);
+{ const fab = el("button", "chat-fab", "＋"); fab.type = "button"; fab.setAttribute("aria-label", "New chat"); fab.onclick = showNewChat; document.querySelector(".conversation-panel").append(fab); }
 $("welcome-new-chat").addEventListener("click", showNewChat);
 
 
