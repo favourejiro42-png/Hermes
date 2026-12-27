@@ -2863,10 +2863,19 @@ async function loadStatuses() {
     statusGroups = [...groups.values()]; renderStatusList(groups.get(currentUser.uid));
   } catch (e) { toast("Updates unavailable: " + e.message); }
 }
+let postingItem = null;
+function statusThumb(item) {
+  const av = el("div", "avatar status-thumb");
+  if (item.kind === "text") { const c = STATUS_BGS[item.bg || 0]; av.style.background = `linear-gradient(160deg,${c[0]},${c[1]})`; av.append(el("span", "", (item.text || "").slice(0, 24))); }
+  else if (item.kind === "video") { const v = el("video"); v.muted = true; v.playsInline = true; v.preload = "metadata"; v.src = item.mediaUrl + "#t=0.1"; av.append(v); }
+  else { const img = el("img"); img.alt = ""; img.src = item.mediaUrl; av.append(img); }
+  return av;
+}
 function statusRow(group, mine) {
   const seen = seenSet(), unseen = !mine && group.items.some(i => !seen.has(i.id));
   const row = el("div", "status-row tappable"), ring = el("div", "ring" + (mine ? " mine" : unseen ? " unseen" : " seen")), av = el("div", "avatar"), copy = el("div", "admin-copy");
-  ring.append(av); paintAvatar(av, group.name, group.uid);
+  const shown = mine && (postingItem || group.items[group.items.length - 1]);
+  if (shown) ring.append(statusThumb(shown)); else { ring.append(av); paintAvatar(av, group.name, group.uid); }
   const latest = group.items.length ? group.items[group.items.length - 1].createdAtMs : 0;
   copy.append(el("strong", "", mine ? "My status" : group.name), el("small", "", group.items.length ? `${group.items.length} update${group.items.length === 1 ? "" : "s"} · ${timeAgo(latest)}` : "Tap to add a status update"));
   row.append(ring, copy);
@@ -2945,25 +2954,43 @@ function openStatusCompose(opts) {
 }
 function applyBg(i) { composeState.bg = i; const c = STATUS_BGS[i]; $("sc-stage").style.background = `linear-gradient(160deg,${c[0]},${c[1]})`; }
 $("sc-close").addEventListener("click", () => closePage($("status-compose")));
-$("sc-send").addEventListener("click", async () => {
-  if (!composeState) return; const btn = $("sc-send"); btn.disabled = true; const me = currentUser.uid, now = Date.now();
-  const busy = el("div", "send-card", "Uploading your update… keep Hermes open.");
-  if (!composeState.text) pendingTray().append(busy);
-  try {
-    const base = { uid: me, name: currentProfile.displayName || currentUser.displayName || "Hermes member", createdAt: serverTimestamp(), createdAtMs: now, expiresAtMs: now + STATUS_TTL, viewers: myContacts().map(c => c.uid) };
-    if (composeState.text) {
-      const text = ($("sc-text").value || "").trim(); if (!text) { toast("Type something first."); btn.disabled = false; return; }
-      await addDoc(collection(db, "statuses"), { ...base, kind: "text", text, bg: composeState.bg });
-    } else {
-      toast("Sharing…"); const f = composeState.file, isVideo = f.type.startsWith("video/");
-      const blob = isVideo ? f : await resizeImage(f), type = isVideo ? f.type : "image/jpeg", ext = isVideo ? (f.type.includes("quicktime") ? "mov" : f.type.split("/")[1].split(";")[0] || "mp4") : "jpg";
-      const url = await uploadMedia(`status/${me}/${now}.${ext}`, blob, type);
-      await addDoc(collection(db, "statuses"), { ...base, kind: isVideo ? "video" : "image", mediaUrl: url, caption: $("sc-caption").value.trim() });
-    }
-    closePage($("status-compose")); toast(base.viewers.length ? "Update shared for 24 hours." : "Posted. Start a chat with someone so they can see your updates."); loadStatuses();
-  } catch (e) { toast("Could not share: " + (e.code === "permission-denied" ? "publish the updated firestore.rules." : uploadErrorMessage(e))); }
-  finally { busy.remove(); btn.disabled = false; }
+// Post straight away: the composer closes at once and the upload carries on behind it.
+$("sc-send").addEventListener("click", () => {
+  if (!composeState) return;
+  let job;
+  if (composeState.text) {
+    const text = ($("sc-text").value || "").trim(); if (!text) return toast("Type something first.");
+    job = { kind: "text", text, bg: composeState.bg };
+  } else {
+    const file = composeState.file;
+    job = { kind: file.type.startsWith("video/") ? "video" : "image", file, caption: $("sc-caption").value.trim() };
+  }
+  closePage($("status-compose"));
+  publishStatus(job);
 });
+async function publishStatus(job) {
+  const me = currentUser.uid, now = Date.now(), { file, ...fields } = job, isVideo = job.kind === "video";
+  const local = file ? URL.createObjectURL(file) : "";
+  postingItem = { ...fields, mediaUrl: local };
+  document.querySelector("#status-feed .ring.mine .avatar")?.replaceWith(statusThumb(postingItem));
+  const busy = el("div", "send-card"); busy.append(el("span", "", isVideo ? "Posting video… keep Hermes open." : "Posting…")); pendingTray().append(busy);
+  try {
+    if (file) {
+      const blob = isVideo ? file : await resizeImage(file, 1280), type = isVideo ? file.type : "image/jpeg", ext = isVideo ? (file.type.includes("quicktime") ? "mov" : file.type.split("/")[1].split(";")[0] || "mp4") : "jpg";
+      fields.mediaUrl = await uploadMedia(`status/${me}/${now}.${ext}`, blob, type);
+    }
+    const viewers = myContacts().map(c => c.uid);
+    await addDoc(collection(db, "statuses"), { ...fields, uid: me, name: currentProfile.displayName || currentUser.displayName || "Hermes member", createdAt: serverTimestamp(), createdAtMs: now, expiresAtMs: now + STATUS_TTL, viewers });
+    busy.remove(); toast(viewers.length ? "Update posted." : "Posted. Start a chat with someone so they can see your updates.");
+  } catch (e) {
+    const retry = el("button", "mini-btn strong", "Retry"), drop = el("button", "mini-btn", "Discard");
+    retry.onclick = () => { busy.remove(); publishStatus(job); }; drop.onclick = () => busy.remove();
+    busy.firstChild.textContent = "Not posted. " + (e.code === "permission-denied" ? "Publish the updated firestore.rules." : uploadErrorMessage(e));
+    busy.append(retry, drop);
+  } finally {
+    postingItem = null; await loadStatuses(); if (local) URL.revokeObjectURL(local);
+  }
+}
 
 // ---- viewer (tap right/left, hold to pause) ----
 let sv = null;
