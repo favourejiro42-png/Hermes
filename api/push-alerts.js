@@ -14,6 +14,25 @@ function response(res, status, body) {
   res.status(status).json(body);
 }
 
+// Alerts for the Android app, sent through this project's own Firebase Cloud Messaging.
+async function sendToApps(app, db, recipients, title, body) {
+  let sent = 0; const errors = [];
+  for (const user of recipients) {
+    const ref = db.collection('users').doc(user).collection('shares').doc('_push');
+    const tokens = Object.keys((await ref.get()).data()?.tokens || {}).slice(-10);
+    if (!tokens.length) continue;
+    const result = await admin.messaging(app).sendEachForMulticast({ tokens, notification: { title, body }, data: { title, body }, android: { priority: 'high' } });
+    sent += result.successCount;
+    const dead = {};
+    result.responses.forEach((r, i) => {
+      if (r.success) return; errors.push(r.error?.code);
+      if (r.error?.code === 'messaging/registration-token-not-registered') dead[tokens[i]] = admin.firestore.FieldValue.delete();
+    });
+    if (Object.keys(dead).length) await ref.set({ tokens: dead }, { merge: true });
+  }
+  return { sent, errors };
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return response(res, 405, { error: 'Method not allowed.' });
   try {
@@ -25,6 +44,7 @@ module.exports = async function handler(req, res) {
     const decoded = await admin.auth(app).verifyIdToken(token);
     const uid = decoded.uid;
     const { kind, conversationId, messageId, callId } = req.body || {};
+    if (kind === 'test') return response(res, 200, await sendToApps(app, db, [uid], 'Hermes', 'Test alert'));
     if (!conversationId || !['message', 'call'].includes(kind)) {
       return response(res, 400, { error: 'Invalid notification request.' });
     }
@@ -68,8 +88,10 @@ module.exports = async function handler(req, res) {
     }
 
     if (!recipients.length) return response(res, 200, { sent: false, reason: 'No recipients.' });
+    const apps = await sendToApps(app, db, recipients, heading, content).catch(e => { console.error('App alert error:', e); return { sent: 0 }; });
     const apiKey = process.env.ONESIGNAL_REST_API_KEY;
     const appId = process.env.ONESIGNAL_APP_ID;
+    if ((!apiKey || !appId) && apps.sent) return response(res, 200, { sent: true, apps: apps.sent });
     if (!apiKey || !appId) throw new Error('Missing OneSignal server environment variables.');
 
     const push = await fetch('https://api.onesignal.com/notifications', {
