@@ -3305,3 +3305,17 @@ async function askBackupPassword() {
   $("set-ringtone").closest(".set-row").before(row);
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden && auth.currentUser) E2E.syncSettings().catch(() => {}); });
+
+// ---- Shows what the APK bridge offers, so push can be wired to it ----
+if (window.FreeApp) {
+  const describe = () => {
+    const names = o => { const s = new Set(); for (let x = o; x && x !== Object.prototype && x !== Function.prototype; x = Object.getPrototypeOf(x)) Object.getOwnPropertyNames(x).forEach(n => s.add(n)); return [...s].filter(n => !["constructor", "length", "name", "prototype"].includes(n)); };
+    const p = window.FreeApp.push;
+    return "FreeApp: " + names(window.FreeApp).join(", ") + "\n\npush (" + typeof p + "): " + (p ? names(p).map(n => n + (typeof p[n] === "function" ? "() " + String(p[n]).slice(0, 160) : " = " + typeof p[n])).join("\n") || String(p).slice(0, 400) : "not in this build");
+  };
+  const open = el("button", "mini-btn strong", "Check"); open.type = "button";
+  const row = el("div", "set-row"), copy = el("div"); copy.append(el("strong", "", "App push check"), el("small", "", "Send a screenshot of the result")); row.append(copy, open);
+  const out = el("pre", "bridge-info");
+  open.onclick = () => { try { out.textContent = describe(); } catch (e) { out.textContent = "Error: " + e.message; } };
+  $("set-ringtone").closest(".set-row").before(row, out);
+}

@@ -943,3 +943,4 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
 .status-thumb span{font-size:8px;line-height:1.15;color:#fff;text-align:center;padding:3px;overflow:hidden;max-height:100%}
 
 #sv-delete{display:none!important}
+.bridge-info{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;user-select:text;margin:0}
