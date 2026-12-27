@@ -2005,10 +2005,12 @@ function addPhoneRows() {
   if (hasFinger()) {
     const box = el("input", "switch"); box.type = "checkbox"; box.checked = localStorage.getItem("hermes-bio") === "1";
     row("Fingerprint or face unlock", "Works with your passcode lock", box);
+    const why = box.closest(".set-row").querySelector("small");
     box.onchange = async () => {
-      if (box.checked && !readLock()) { box.checked = false; return toast("Set a passcode first."); }
-      if (box.checked && !(await askFinger())) { box.checked = false; return toast("Not confirmed. Check that a fingerprint or face is set up on this phone."); }
+      if (box.checked && !readLock()) { box.checked = false; why.textContent = "Set a passcode first (Passcode lock), then turn this on."; return; }
+      if (box.checked && !(await askFinger())) { box.checked = false; why.textContent = "Not turned on. " + fingerWhy; return; }
       localStorage.setItem("hermes-bio", box.checked ? "1" : "0");
+      why.textContent = box.checked ? "On. Your passcode still works too." : "Works with your passcode lock";
     };
   }
   const send = el("button", "mini-btn strong", "Send"); send.type = "button";
@@ -2209,9 +2211,16 @@ function buildKeypad(onSubmit, auto) {
 function rememberLength(code) { const l = readLock(); if (l) { l.len = code.length; localStorage.setItem(LOCK_KEY, JSON.stringify(l)); } }
 function hasFinger() { return typeof window.FreeApp?.biometric === "function"; }
 var fingerBusy;
+let fingerWhy = "";
 async function askFinger() {
-  if (fingerBusy) return false; fingerBusy = true;
-  try { return (await window.FreeApp.biometric("Unlock Hermes")) === true; } catch { return false; } finally { fingerBusy = false; }
+  if (fingerBusy) return false; fingerBusy = true; fingerWhy = "";
+  try {
+    const r = await window.FreeApp.biometric("Unlock Hermes");
+    if (r === true || r === "true" || r?.ok === true || r?.success === true) return true;
+    fingerWhy = "The app answered: " + JSON.stringify(r);
+  } catch (e) { fingerWhy = "The app reported: " + (e?.message || e); }
+  finally { fingerBusy = false; }
+  return false;
 }
 function addFingerButton(pad) {
   if (!hasFinger() || localStorage.getItem("hermes-bio") !== "1") return;
