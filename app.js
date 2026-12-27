@@ -742,6 +742,8 @@ function openChat(chat) {
   $("video-call-btn").addEventListener("click", () => (chat.isGroup ? startGroupCall(nextChat(chat.id) || chat, "video") : startCall(chat, "video")));
   $("message-form").addEventListener("submit", sendMessage);
   $("message-input").addEventListener("input", syncComposerButtons);
+  $("message-input").addEventListener("paste", e => catchPaste(e, e.clipboardData?.getData("text")));
+  $("message-input").addEventListener("beforeinput", e => catchPaste(e, e.data || e.dataTransfer?.getData("text")));
   $("message-input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(e); } });
   $("file-attach").addEventListener("change", uploadAttachment);
   $("photo-attach").addEventListener("change", uploadAttachment);
@@ -783,9 +785,30 @@ function openChat(chat) {
     firstSnapshot = false;
   }), error => toast("Messages unavailable: " + error.message));
 }
+// ---- Big pastes become a file, shown above the message box until you send it ----
+let pasted = null;
+function clearPasted() { pasted = null; $("paste-chip")?.remove(); syncComposerButtons(); }
+function catchPaste(e, text) {
+  if (!text || text.length < 1000 || !activeChat || window.hermesEdit) return;
+  e.preventDefault(); clearPasted();
+  pasted = { chatId: activeChat.id, file: new File([text], "Pasted text.txt", { type: "text/plain" }) };
+  const chip = el("div", "send-card"); chip.id = "paste-chip";
+  const x = el("button", "mini-btn", "✕"); x.type = "button"; x.onclick = clearPasted;
+  chip.append(el("span", "", `📄 Pasted text · ${text.length.toLocaleString()} characters`), x);
+  $("message-form").prepend(chip); syncComposerButtons();
+}
+function showTextFile(url, name) {
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card text-view"), body = el("pre", "", "Opening…");
+  const copy = el("button", "mini-btn strong", "Copy all"), close = el("button", "link-btn", "Close");
+  copy.onclick = () => navigator.clipboard.writeText(body.textContent).then(() => toast("Copied."), () => toast("Press and hold the text to copy."));
+  close.onclick = () => overlay.remove();
+  card.append(el("h3", "", name), body, copy, close); overlay.append(card); topHost().append(overlay);
+  fetch(url).then(r => { if (!r.ok) throw 0; return r.text(); }).then(t => (body.textContent = t)).catch(() => (body.textContent = "Couldn’t open this file."));
+}
 function syncComposerButtons() {
+  if (pasted && pasted.chatId !== activeChat?.id) { pasted = null; $("paste-chip")?.remove(); }
   const input = $("message-input"); if (!input) return;
-  const hasText = input.value.trim().length > 0;
+  const hasText = input.value.trim().length > 0 || !!pasted;
   $("send-btn")?.classList.toggle("hidden", !hasText);
   $("voice-message-btn")?.classList.toggle("hidden", hasText && !rec);
 }
@@ -794,6 +817,11 @@ function messageTime(m) {
 }
 function buildFileBlock(m) {
   if (m.fileKey) return lockedMedia(m, "fileUrl", "fileKey", m.fileType, buildFileBlock);
+  if (m.fileType === "text/plain") {
+    const card = el("button", "text-file", "📄 " + (m.fileName || "Text file") + " · Tap to read"); card.type = "button";
+    card.onclick = e => { e.stopPropagation(); if (!selectedIds.size) showTextFile(m.fileUrl, m.fileName || "Text file"); };
+    return card;
+  }
   const frag = document.createDocumentFragment();
   const type = m.fileType || "";
   if (type.startsWith("image/")) {
@@ -980,6 +1008,7 @@ async function sendMessage(event) {
   event.preventDefault();
   if (rec) { stopRecording(); return; }
   const input = $("message-input"), text = input.value.trim();
+  if (pasted && pasted.chatId === activeChat?.id && !window.hermesEdit) { const { file } = pasted, to = activeChat; clearPasted(); sendFile(to, file); }
   if (!text || !activeChat) return;
   if (window.hermesEdit) {
     const editId = window.hermesEdit.id;

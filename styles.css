@@ -931,3 +931,9 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
   .sidebar{left:0;right:0;bottom:0;border-radius:0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);background:var(--panel)}
   .chat-fab{display:grid;place-items:center;position:fixed;z-index:20;right:18px;bottom:calc(92px + env(safe-area-inset-bottom,0px));width:58px;height:58px;border:0;border-radius:18px;background:var(--green);color:#062414;font-size:28px;box-shadow:0 6px 18px #0008}
 }
+
+#paste-chip{width:100%;flex-basis:100%;justify-content:space-between;grid-column:1/-1}
+.message-composer:has(#paste-chip){flex-wrap:wrap}
+.text-file{display:block;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);color:var(--text);text-align:left;font-size:14px}
+.text-view{width:min(92vw,520px)}
+.text-view pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;font:14px/1.5 inherit;user-select:text}
