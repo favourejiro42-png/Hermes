@@ -2207,8 +2207,8 @@ function buildKeypad(onSubmit, auto) {
   return wrap;
 }
 function rememberLength(code) { const l = readLock(); if (l) { l.len = code.length; localStorage.setItem(LOCK_KEY, JSON.stringify(l)); } }
-const hasFinger = () => typeof window.FreeApp?.biometric === "function";
-let fingerBusy = false;
+function hasFinger() { return typeof window.FreeApp?.biometric === "function"; }
+var fingerBusy;
 async function askFinger() {
   if (fingerBusy) return false; fingerBusy = true;
   try { return (await window.FreeApp.biometric("Unlock Hermes")) === true; } catch { return false; } finally { fingerBusy = false; }
