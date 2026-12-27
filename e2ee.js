@@ -1,6 +1,6 @@
 // End-to-end encryption. Each phone keeps a private key that never leaves it; only public keys go to Firestore.
 import { db, auth } from "/firebase.js";
-import { doc, setDoc, getDoc, getDocs, collection } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { doc, setDoc, getDoc, getDocs, getDocFromServer, collection } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const EC = { name: "ECDH", namedCurve: "P-256" }, AES = { name: "AES-GCM", length: 256 }, S = crypto.subtle;
 const b64 = buf => { let s = ""; new Uint8Array(buf).forEach(c => (s += String.fromCharCode(c))); return btoa(s); };
@@ -51,12 +51,15 @@ export async function seal(chat, content) {
 export async function open(m) {
   if (!m.enc || m.deleted) return m;
   try {
-    const me = await ready(); let slot = m.enc.keys[me.id], from = m.enc.spk;
-    if (!slot && m.id) { // key passed over from your other phone
-      const extra = (await getDoc(doc(db, "users", auth.currentUser.uid, "shares", m.id))).data()?.[me.id];
-      if (extra) { slot = extra; from = extra.spk; }
+    const me = await ready(), uid = auth.currentUser.uid;
+    let priv = me.priv, slot = m.enc.keys[me.id], from = m.enc.spk;
+    if (!slot) { // passed over from another phone, or opened with your backup key
+      const backup = await idb("readonly", s => s.get(uid + ":backup"));
+      const extra = m.id ? (await getDoc(doc(db, "users", uid, "shares", m.id))).data() : null;
+      if (extra?.[me.id]) { slot = extra[me.id]; from = slot.spk; }
+      else if (backup && (m.enc.keys.backup || extra?.backup)) { priv = backup; slot = m.enc.keys.backup || extra.backup; from = slot.spk || m.enc.spk; }
     }
-    const raw = await dec(await shared(me.priv, from), slot.iv, unb64(slot.k));
+    const raw = await dec(await shared(priv, from), slot.iv, unb64(slot.k));
     const key = await S.importKey("raw", raw, AES, false, ["decrypt"]);
     return { ...m, ...JSON.parse(new TextDecoder().decode(await dec(key, m.enc.iv, unb64(m.enc.ct)))), e2ee: true };
   } catch { return { ...m, text: "This message can’t be read on this phone." }; }
@@ -111,4 +114,44 @@ export async function shareHistory(chats, progress) {
     }
   }
   return count;
+}
+
+// ---- Backup: one extra key, locked with your password, that every message is also sealed to ----
+const backupRef = name => doc(db, "users", auth.currentUser.uid, "shares", name);
+const stretch = async (password, salt) => S.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 }, await S.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]), AES, false, ["encrypt", "decrypt"]);
+export const hasBackup = async () => (await getDocFromServer(backupRef("_backup"))).exists();
+export const backupOn = async () => !!(await idb("readonly", s => s.get(auth.currentUser.uid + ":backup")));
+export async function unlockBackup(password) {
+  const uid = auth.currentUser.uid, snap = await getDocFromServer(backupRef("_backup"));
+  let pub, jwk, key, salt;
+  if (snap.exists()) {
+    const d = snap.data(); key = await stretch(password, unb64(d.salt)); salt = unb64(d.salt); pub = d.pub;
+    jwk = JSON.parse(new TextDecoder().decode(await dec(key, d.iv, unb64(d.ct)))); // throws on a wrong password
+  } else {
+    const pair = await S.generateKey(EC, true, ["deriveKey"]);
+    jwk = await S.exportKey("jwk", pair.privateKey); pub = await S.exportKey("jwk", pair.publicKey);
+    salt = crypto.getRandomValues(new Uint8Array(16)); key = await stretch(password, salt);
+    const locked = await enc(key, new TextEncoder().encode(JSON.stringify(jwk)));
+    await setDoc(backupRef("_backup"), { salt: b64(salt), iv: locked.iv, ct: b64(locked.ct), pub });
+  }
+  await setDoc(doc(db, "users", uid, "devices", "backup"), { pub });
+  const priv = await S.importKey("jwk", jwk, EC, false, ["deriveKey"]);
+  await idb("readwrite", s => s.put(priv, uid + ":backup"));
+  await idb("readwrite", s => s.put(key, uid + ":settings"));
+}
+// Wallpapers, contact names and other choices, encrypted with the same password.
+const keep = k => k.startsWith("hermes") && !/lock|bio|relay|fail/.test(k);
+export async function syncSettings() {
+  const uid = auth.currentUser.uid, key = await idb("readonly", s => s.get(uid + ":settings"));
+  if (!key) return false;
+  const snap = await getDocFromServer(backupRef("_settings"));
+  const old = snap.exists() ? JSON.parse(new TextDecoder().decode(await dec(key, snap.data().iv, unb64(snap.data().ct)))) : {};
+  let restored = false;
+  for (const [k, v] of Object.entries(old)) if (localStorage.getItem(k) === null) { try { localStorage.setItem(k, v); restored = true; } catch {} }
+  const all = { ...old };
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (keep(k)) all[k] = localStorage.getItem(k); }
+  if (JSON.stringify(all).length > 700000) delete all["hermes-wp-custom"]; // too big for one record
+  const out = await enc(key, new TextEncoder().encode(JSON.stringify(all)));
+  await setDoc(backupRef("_settings"), { iv: out.iv, ct: b64(out.ct) });
+  return restored;
 }

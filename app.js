@@ -362,6 +362,7 @@ $("auth-form").addEventListener("submit", async (event) => {
       phoneConfirmation=null; pendingPhoneNumber="";
     } else if (registerMode) {
       const credential = await createUserWithEmailAndPassword(auth, email, password);
+      autoBackup(password);
       await updateProfile(credential.user, { displayName: name });
       await setDoc(doc(db, "users", credential.user.uid), {
         uid: credential.user.uid, displayName: name, email, phoneNumber:"",
@@ -369,6 +370,7 @@ $("auth-form").addEventListener("submit", async (event) => {
       });
     } else {
       await signInWithEmailAndPassword(auth, email, password);
+      autoBackup(password);
     }
   } catch (error) {
     toast((error.message||"Sign-in failed.").replace("Firebase: ",""));
@@ -3261,3 +3263,38 @@ if ("serviceWorker" in navigator) (async () => {
   const save = () => reg.active?.postMessage({ hermesSave: ["/", ...performance.getEntriesByType("resource").map(r => r.name)] });
   setTimeout(save, 4000); setTimeout(save, 15000);
 })().catch(e => console.warn("Offline setup", e));
+
+// ---- Message backup ----
+async function runBackup(password) {
+  const existed = await E2E.hasBackup();
+  await E2E.unlockBackup(password);
+  const restored = await E2E.syncSettings();
+  await new Promise(r => setTimeout(r, 4000)); // let the chat list load
+  const moved = await E2E.shareHistory(conversations, () => {});
+  return { existed, restored, moved };
+}
+async function autoBackup(password) {
+  try { const had = await E2E.backupOn(), r = await runBackup(password); if (!had && r.existed) location.reload(); }
+  catch (e) { console.warn("Backup", e); if (e.name === "OperationError") toast("Your backup uses a different password. Open Settings, Message backup."); }
+}
+async function askBackupPassword() {
+  let existed; try { existed = await E2E.hasBackup(); } catch { return toast("Connect to the internet first."); }
+  const overlay = el("div", "confirm-overlay"), card = el("div", "confirm-card pass-card"), one = el("input", "rename-input"), two = el("input", "rename-input");
+  one.type = two.type = "password"; one.placeholder = "Your Hermes password"; two.placeholder = "Type it again"; if (existed) two.classList.add("hidden");
+  const go = el("button", "mini-btn strong", existed ? "Restore and back up" : "Turn on backup"), cancel = el("button", "link-btn", "Cancel"), note = el("p", "", existed ? "Enter the password you used for your backup." : "Use your sign-in password. If you forget it, the backup can’t be opened.");
+  cancel.onclick = () => overlay.remove();
+  go.onclick = async () => {
+    if (one.value.length < 6) return (note.textContent = "Use at least 6 characters.");
+    if (!existed && one.value !== two.value) return (note.textContent = "The two passwords don’t match.");
+    go.disabled = true; note.textContent = "Working… keep Hermes open.";
+    try { const r = await runBackup(one.value); note.textContent = `Done. ${r.moved} older messages added to the backup.`; go.classList.add("hidden"); cancel.textContent = "Close"; cancel.onclick = () => location.reload(); }
+    catch (e) { go.disabled = false; note.textContent = e.name === "OperationError" ? "Wrong password." : "Backup failed: " + e.message; }
+  };
+  card.append(el("h3", "", "Message backup"), note, one, two, go, cancel); overlay.append(card); topHost().append(overlay); one.focus();
+}
+{
+  const open = el("button", "mini-btn strong", "Open"); open.type = "button"; open.onclick = askBackupPassword;
+  const row = el("div", "set-row"), copy = el("div"); copy.append(el("strong", "", "Message backup"), el("small", "", "Read your chats on a new phone")); row.append(copy, open);
+  $("set-ringtone").closest(".set-row").before(row);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && auth.currentUser) E2E.syncSettings().catch(() => {}); });
