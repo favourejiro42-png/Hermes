@@ -2835,7 +2835,7 @@ function syncGroupCallWatchers() {
 // Visible only to the people you chat with (a `viewers` list stored on each update, enforced by firestore.rules).
 // =====================================================================
 const STATUS_BGS = [["#0f6a46", "#062a1d"], ["#7a3cff", "#2a0f6b"], ["#e5484d", "#7a1020"], ["#d99a1f", "#6b4208"], ["#1b8ea6", "#08313b"], ["#c2417b", "#4b0f2d"], ["#475569", "#0f172a"], ["#2f9e44", "#0b3d17"]];
-const SEEN_KEY = "hermes-seen-status", STATUS_TTL = 24 * 3600 * 1000, STATUS_MAX_BYTES = 20 * 1024 * 1024, STATUS_MAX_VIDEO_SECONDS = 60;
+const SEEN_KEY = "hermes-seen-status", STATUS_TTL = 24 * 3600 * 1000, STATUS_MAX_BYTES = 50 * 1024 * 1024, STATUS_MAX_VIDEO_SECONDS = 120;
 const seenSet = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]")); } catch { return new Set(); } };
 const markSeen = id => { const s = seenSet(); s.add(id); try { localStorage.setItem(SEEN_KEY, JSON.stringify([...s].slice(-500))); } catch {} };
 function timeAgo(ms) { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return "Just now"; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); return h < 24 ? `${h} h ago` : "Yesterday"; }
@@ -2917,8 +2917,8 @@ function openStatusAdd() {
 ["status-file", "status-camera"].forEach(id => $(id).addEventListener("change", async e => {
   const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
   if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) return toast("Choose a photo or a video.");
-  if (file.size > STATUS_MAX_BYTES * (file.type.startsWith("image/") ? 4 : 1)) return toast(file.type.startsWith("video/") ? "That video is too large. The limit is 20 MB (about 30 to 60 seconds)." : "That photo is too large.");
-  if (file.type.startsWith("video/")) { const secs = await videoSeconds(file); if (secs > STATUS_MAX_VIDEO_SECONDS + 1) return toast(`Videos can be up to ${STATUS_MAX_VIDEO_SECONDS} seconds.`); }
+  if (file.size > STATUS_MAX_BYTES * (file.type.startsWith("image/") ? 2 : 1)) return toast(file.type.startsWith("video/") ? `That video is ${Math.ceil(file.size / 1048576)} MB. The limit is 50 MB. Trim it or record at 720p or 480p.` : "That photo is too large.");
+  if (file.type.startsWith("video/")) { const secs = await videoSeconds(file); if (secs > STATUS_MAX_VIDEO_SECONDS + 1) return toast("Videos can be up to 2 minutes."); }
   openStatusCompose({ file });
 }));
 function videoSeconds(file) { return new Promise(resolve => { const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => { URL.revokeObjectURL(v.src); resolve(v.duration || 0); }; v.onerror = () => resolve(0); v.src = URL.createObjectURL(file); }); }
@@ -2947,6 +2947,8 @@ function applyBg(i) { composeState.bg = i; const c = STATUS_BGS[i]; $("sc-stage"
 $("sc-close").addEventListener("click", () => closePage($("status-compose")));
 $("sc-send").addEventListener("click", async () => {
   if (!composeState) return; const btn = $("sc-send"); btn.disabled = true; const me = currentUser.uid, now = Date.now();
+  const busy = el("div", "send-card", "Uploading your update… keep Hermes open.");
+  if (!composeState.text) pendingTray().append(busy);
   try {
     const base = { uid: me, name: currentProfile.displayName || currentUser.displayName || "Hermes member", createdAt: serverTimestamp(), createdAtMs: now, expiresAtMs: now + STATUS_TTL, viewers: myContacts().map(c => c.uid) };
     if (composeState.text) {
@@ -2960,7 +2962,7 @@ $("sc-send").addEventListener("click", async () => {
     }
     closePage($("status-compose")); toast(base.viewers.length ? "Update shared for 24 hours." : "Posted. Start a chat with someone so they can see your updates."); loadStatuses();
   } catch (e) { toast("Could not share: " + (e.code === "permission-denied" ? "publish the updated firestore.rules." : uploadErrorMessage(e))); }
-  finally { btn.disabled = false; }
+  finally { busy.remove(); btn.disabled = false; }
 });
 
 // ---- viewer (tap right/left, hold to pause) ----
