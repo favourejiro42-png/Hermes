@@ -3099,7 +3099,14 @@ $("sv-more").addEventListener("click", () => {
   const chat = conversations.find(c => !c.isGroup && c.members.includes(sv.group.uid));
   if (chat) { closeStatusViewer(); openChatWhenReady(chat.id); } else toast("No chat with them yet.");
 });
-$("sv-next").addEventListener("click", nextStatusItem); $("sv-prev").addEventListener("click", prevStatusItem); $("sv-close").addEventListener("click", closeStatusViewer);
+// Right side: one tap does nothing, two quick taps skip forward. It never closes the status.
+let lastNextTap = 0;
+$("sv-next").addEventListener("click", () => {
+  const now = Date.now(); if (!sv || now - lastNextTap > 350) { lastNextTap = now; return; }
+  lastNextTap = 0;
+  if (sv.video && sv.dur - sv.elapsed > 5500) { sv.video.currentTime += 5; sv.elapsed += 5000; }
+  else if (sv.i < sv.group.items.length - 1) nextStatusItem();
+}); $("sv-prev").addEventListener("click", prevStatusItem); $("sv-close").addEventListener("click", closeStatusViewer);
 ["sv-next", "sv-prev"].forEach(id => { const n = $(id); n.addEventListener("pointerdown", () => { if (sv) { sv.paused = true; sv.video?.pause?.(); } }); ["pointerup", "pointercancel", "pointerleave"].forEach(t => n.addEventListener(t, () => { if (sv) { sv.paused = false; sv.video?.play?.().catch(() => {}); } })); });
 $("sv-delete").addEventListener("click", async () => {
   if (!sv) return; const item = sv.group.items[sv.i]; sv.paused = true;
