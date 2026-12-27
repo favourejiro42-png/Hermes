@@ -208,6 +208,7 @@ let oneSignalInitPromise = null;
 async function requestServerNotification(kind, payload) {
   try {
     if (!auth.currentUser) return;
+    appAlert(kind, payload.conversationId).catch(e => console.warn("App alert", e));
     const token = await auth.currentUser.getIdToken();
     const result = await fetch("/api/push-alerts", {
       method: "POST",
@@ -3318,4 +3319,38 @@ if (window.FreeApp) {
   const out = el("pre", "bridge-info");
   open.onclick = () => { try { out.textContent = describe(); } catch (e) { out.textContent = "Error: " + e.message; } };
   $("set-ringtone").closest(".set-row").before(row, out);
+}
+
+// ---- Alerts for the APK: link this phone to the Hermes user, then alert the other people in a chat ----
+var appPushUser = "";
+function appPush() { const p = window.FreeApp?.push; return p && p.available !== false ? p : null; }
+async function linkAppPush() {
+  const p = appPush(), uid = auth.currentUser?.uid;
+  if (!p || !uid) return "App push is not available.";
+  const results = [];
+  for (const [name, run] of [["login", () => p.login(uid)], ["permission", () => p.request()], ["optIn", () => p.optIn()], ["id", () => p.getId()]]) {
+    try { results.push(name + ": " + JSON.stringify(await run())); } catch (e) { results.push(name + " failed: " + (e?.message || JSON.stringify(e))); }
+  }
+  appPushUser = uid; return results.join("\n");
+}
+async function appAlert(kind, conversationId) {
+  const p = appPush(), chat = conversations.find(c => c.id === conversationId);
+  if (!p || !chat) return;
+  const title = currentProfile.displayName || "Hermes", body = kind === "call" ? "Incoming Hermes call" : "Sent a message";
+  await Promise.all(chat.members.filter(u => u !== auth.currentUser.uid).map(u => p.notifyUser(u, { title: chat.isGroup ? chat.name || title : title, body })));
+}
+{
+  const timer = setInterval(() => { if (auth.currentUser && appPushUser !== auth.currentUser.uid && appPush()) linkAppPush(); if (!window.FreeApp) clearInterval(timer); }, 3000);
+  if (appPush()) {
+    const test = el("button", "mini-btn strong", "Test"); test.type = "button";
+    const row = el("div", "set-row"), copy = el("div"); copy.append(el("strong", "", "Test app alert"), el("small", "", "Sends one to this phone")); row.append(copy, test);
+    const out = el("pre", "bridge-info");
+    test.onclick = async () => {
+      out.textContent = "Testing…";
+      const linked = await linkAppPush();
+      try { out.textContent = linked + "\nsend: " + JSON.stringify(await appPush().notifyUser(auth.currentUser.uid, { title: "Hermes", body: "Test alert" })); }
+      catch (e) { out.textContent = linked + "\nsend failed: " + (e?.message || JSON.stringify(e)); }
+    };
+    $("set-ringtone").closest(".set-row").before(row, out);
+  }
 }
