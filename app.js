@@ -644,7 +644,7 @@ function previewOf(c) {
     hit = { stamp, text: hit?.text || "Message", mine: false }; previews.set(c.id, hit);
     getDocs(query(collection(db, "conversations", c.id, "messages"), orderBy("createdAt", "desc"), limit(1))).then(async s => {
       if (!s.docs.length) return;
-      const m = await E2E.open(s.docs[0].data());
+      const m = await E2E.open({ ...s.docs[0].data(), id: s.docs[0].id });
       hit.mine = m.senderId === currentUser.uid; if (m.text) hit.text = m.text;
       renderConversations();
     }).catch(() => previews.delete(c.id));
@@ -1999,6 +1999,29 @@ $("perm-cam-btn").addEventListener("click", async () => { try { (await navigator
 $("perm-notif-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
 $("set-push-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
 addToneSettings();
+function addPhoneRows() {
+  const anchor = $("set-ringtone").closest(".set-row");
+  const row = (title, note, control) => { const r = el("div", "set-row"), c = el("div"); c.append(el("strong", "", title), el("small", "", note)); r.append(c, control); anchor.before(r); return c.lastChild; };
+  if (hasFinger()) {
+    const box = el("input", "switch"); box.type = "checkbox"; box.checked = localStorage.getItem("hermes-bio") === "1";
+    row("Fingerprint or face unlock", "Works with your passcode lock", box);
+    box.onchange = async () => {
+      if (box.checked && !readLock()) { box.checked = false; return toast("Set a passcode first."); }
+      if (box.checked && !(await askFinger())) { box.checked = false; return toast("Not confirmed. Check that a fingerprint or face is set up on this phone."); }
+      localStorage.setItem("hermes-bio", box.checked ? "1" : "0");
+    };
+  }
+  const send = el("button", "mini-btn strong", "Send"); send.type = "button";
+  const note = row("Move old messages", "Use on your OLD app, after signing in on the new one", send);
+  send.onclick = async () => {
+    if (!(await askConfirm("Move old messages?", "Every other phone or app signed in to your account will be able to read the messages this one can read.", "Move"))) return;
+    send.disabled = true;
+    try { const n = await E2E.shareHistory(conversations, t => (note.textContent = t)); note.textContent = n ? `Done. ${n} messages moved. Reopen the new app.` : "Nothing to move. Open and sign in on the new app first."; }
+    catch (e) { note.textContent = "Failed: " + e.message; }
+    send.disabled = false;
+  };
+}
+addPhoneRows();
 $("set-ringtone").addEventListener("change", e => localStorage.setItem("hermes-ringtone", e.target.checked ? "1" : "0"));
 $("set-showphone").addEventListener("change", async e => {
   try { await setDoc(doc(db, "users", currentUser.uid), { showPhone: e.target.checked }, { merge: true }); currentProfile.showPhone = e.target.checked; userDocs.delete(currentUser.uid); toast(e.target.checked ? "Your number is visible on your profile." : "Your number is hidden."); }
@@ -2184,6 +2207,17 @@ function buildKeypad(onSubmit, auto) {
   return wrap;
 }
 function rememberLength(code) { const l = readLock(); if (l) { l.len = code.length; localStorage.setItem(LOCK_KEY, JSON.stringify(l)); } }
+const hasFinger = () => typeof window.FreeApp?.biometric === "function";
+let fingerBusy = false;
+async function askFinger() {
+  if (fingerBusy) return false; fingerBusy = true;
+  try { return (await window.FreeApp.biometric("Unlock Hermes")) === true; } catch { return false; } finally { fingerBusy = false; }
+}
+function addFingerButton(pad) {
+  if (!hasFinger() || localStorage.getItem("hermes-bio") !== "1") return;
+  const go = async () => { if (await askFinger() && lockEngaged) { localStorage.removeItem(FAIL_KEY); unlockApp(); } };
+  const b = el("button", "mini-btn strong", "Use fingerprint or face"); b.type = "button"; b.onclick = go; pad.append(b); setTimeout(go, 400);
+}
 function engageLock() {
   if (lockEngaged || !readLock()) return;
   lockEngaged = true; const screen = $("lock-screen"), pad = $("lock-pad"); pad.innerHTML = ""; $("lock-sub").textContent = "Enter your passcode";
@@ -2200,7 +2234,7 @@ function engageLock() {
     peek: async code => { if (fail().until > Date.now() || !(await checkPasscode(code))) return false; rememberLength(code); localStorage.removeItem(FAIL_KEY); unlockApp(); return true; },
     miss: () => { const n = (fail().n || 0) + 1; localStorage.setItem(FAIL_KEY, JSON.stringify({ n, until: n % 5 === 0 ? Date.now() + 30000 * 2 ** (n / 5 - 1) : 0 })); }
   });
-  pad.append(keypad); $("lock-dots").classList.add("hidden"); screen.classList.remove("hidden"); document.body.classList.add("is-locked");
+  pad.append(keypad); addFingerButton(pad); $("lock-dots").classList.add("hidden"); screen.classList.remove("hidden"); document.body.classList.add("is-locked");
 }
 function unlockApp() { lockEngaged = false; $("lock-screen").classList.add("hidden"); document.body.classList.remove("is-locked"); }
 $("lock-forgot").addEventListener("click", async () => {
