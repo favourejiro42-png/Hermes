@@ -3343,11 +3343,11 @@ async function linkAppPush() {
     const row = el("div", "set-row"), copy = el("div"); copy.append(el("strong", "", "Test app alert"), el("small", "", "Sends one to this phone")); row.append(copy, test);
     const out = el("pre", "bridge-info");
     test.onclick = async () => {
-      out.textContent = "Testing…";
+      out.textContent = "Version 28d. Testing…";
       const linked = await linkAppPush();
       try {
         const res = await fetch("/api/push-alerts", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ kind: "test" }) });
-        out.textContent = linked + "\nserver: " + (await res.text());
+        out.textContent = "Version 28d\n" + linked + "\nserver: " + (await res.text());
       } catch (e) { out.textContent = linked + "\nsend failed: " + e.message; }
     };
     $("set-ringtone").closest(".set-row").before(row, out);
