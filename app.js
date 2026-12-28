@@ -1187,7 +1187,7 @@ function setCallState(state) {
 }
 function showCall(name, mode, status, state, uid) {
   const overlay = $("call-overlay");
-  callPeerName = name; expandCall();
+  hideUnavailable(); callPeerName = name; expandCall();
   if (state !== "incoming") { try { history.pushState({ hermesCall: true }, ""); } catch {} }
   overlay.classList.remove("hidden", "has-remote-video", "local-on", "connected");
   overlay.classList.toggle("mode-video", mode === "video");
@@ -1435,6 +1435,28 @@ async function finishCall(updateRemote = true, outcome) {
     }
   }
   callEnding = false;
+  // Unanswered, declined or unreachable (not when you hang up yourself): offer the next step.
+  if (ref && role === "caller" && !wasConnected && ["no-answer", "declined", "failed"].includes(outcome)) showUnavailable(chatId, mode, peerName);
+}
+function hideUnavailable() { $("unavailable-screen")?.remove(); }
+function showUnavailable(chatId, mode, name) {
+  hideUnavailable();
+  const chat = conversations.find(c => c.id === chatId); if (!chat) return;
+  const screen = el("section"); screen.id = "unavailable-screen"; screen.setAttribute("role", "dialog");
+  const top = el("div"); top.append(el("h2", "", name), el("p", "", "Unavailable"));
+  const avatar = el("div", "call-avatar"); paintAvatar(avatar, name, chat.members.find(id => id !== currentUser.uid));
+  const actions = el("div", "un-actions");
+  const add = (label, icon, cls, run) => {
+    const button = el("button", cls); button.type = "button";
+    const circle = el("span"); circle.innerHTML = icon;
+    button.append(circle, el("small", "", label));
+    button.addEventListener("click", () => { hideUnavailable(); run(); });
+    actions.append(button);
+  };
+  add("Cancel", "✕", "un-cancel", () => {});
+  add("Record voice message", svg("mic"), "", () => { openChat(chat); startRecording(); });
+  add("Call again", svg("phone"), "un-call", () => startCall(chat, mode));
+  screen.append(top, avatar, actions); document.body.append(screen);
 }
 function dismissIncoming() {
   clearTimeout(incomingDismissTimer); stopRing();
@@ -1497,7 +1519,7 @@ const callWatchers = new Map();
 function stopIncomingCallWatchers() { callWatchers.forEach(unsub => { try { unsub(); } catch {} }); callWatchers.clear(); }
 function handleIncomingCallChange(change) {
   if (change.type === "removed") { // caller hung up (or someone else answered) before we picked up
-    if (incomingCallSnapshot?.ref.id === change.doc.id && !activeCallRef) { toast("Missed call."); dismissIncoming(); }
+    if (incomingCallSnapshot?.ref.id === change.doc.id && !activeCallRef) { toast("Missed call from " + (incomingCallSnapshot.data.callerName || "Hermes contact")); dismissIncoming(); }
     return;
   }
   if (change.type !== "added") return;

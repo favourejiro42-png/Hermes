@@ -946,3 +946,13 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
 .bridge-info{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;user-select:text;margin:0}
 
 .in-app #enable-notifications,.in-app .set-row:has(#set-push-btn),.in-app .set-row:has(#perm-notif-btn){display:none!important}
+
+#unavailable-screen{position:fixed;inset:0;z-index:210;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 64px) 12px calc(env(safe-area-inset-bottom,0px) + 40px);background:#0b141a;color:#fff;text-align:center}
+#unavailable-screen h2{margin:0 0 8px;font-size:30px;font-weight:500}
+#unavailable-screen p{margin:0;color:#8696a0;font-size:18px}
+#unavailable-screen .un-actions{display:flex;justify-content:space-around;width:100%;max-width:520px}
+#unavailable-screen button{width:112px;border:0;background:none;color:#8696a0;display:flex;flex-direction:column;align-items:center;gap:10px}
+#unavailable-screen button span{width:68px;height:68px;border-radius:50%;display:grid;place-items:center;background:#202c33;color:#fff;font-size:28px}
+#unavailable-screen button .ico{width:28px;height:28px}
+#unavailable-screen .un-cancel span{background:#fff;color:#000}
+#unavailable-screen .un-call span{background:#1daa61}
