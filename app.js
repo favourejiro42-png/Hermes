@@ -224,6 +224,7 @@ async function requestServerNotification(kind, payload) {
 }
 
 async function setupOneSignal(user) {
+  if (window.FreeApp) return; // the Android app gets its own alerts; web notifications are for browsers
   if (!oneSignalInitPromise) {
     oneSignalInitPromise = new Promise((resolve, reject) => {
       window.OneSignalDeferred = window.OneSignalDeferred || [];
@@ -3306,20 +3307,7 @@ async function askBackupPassword() {
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden && auth.currentUser) E2E.syncSettings().catch(() => {}); });
 
-// ---- Shows what the APK bridge offers, so push can be wired to it ----
-if (window.FreeApp) {
-  const describe = () => {
-    const names = o => { const s = new Set(); for (let x = o; x && x !== Object.prototype && x !== Function.prototype; x = Object.getPrototypeOf(x)) Object.getOwnPropertyNames(x).forEach(n => s.add(n)); return [...s].filter(n => !["constructor", "length", "name", "prototype"].includes(n)); };
-    const p = window.FreeApp.push;
-    return "FreeApp: " + names(window.FreeApp).join(", ") + "\n\npush (" + typeof p + "): " + (p ? names(p).map(n => n + (typeof p[n] === "function" ? "() " + String(p[n]).slice(0, 160) : " = " + typeof p[n])).join("\n") || String(p).slice(0, 400) : "not in this build");
-  };
-  const open = el("button", "mini-btn strong", "Check"); open.type = "button";
-  const row = el("div", "set-row"), copy = el("div"); copy.append(el("strong", "", "App push check"), el("small", "", "Send a screenshot of the result")); row.append(copy, open);
-  const out = el("pre", "bridge-info");
-  open.onclick = () => { try { out.textContent = describe(); } catch (e) { out.textContent = "Error: " + e.message; } };
-  $("set-ringtone").closest(".set-row").before(row, out);
-}
-
+if (window.FreeApp) document.documentElement.classList.add("in-app");
 // ---- Alerts for the APK: link this phone to the Hermes user, then alert the other people in a chat ----
 var appPushUser = "";
 function appPush() { const p = window.FreeApp?.push; return p && p.available !== false ? p : null; }
@@ -3338,18 +3326,4 @@ async function linkAppPush() {
 }
 {
   const timer = setInterval(() => { if (auth.currentUser && appPushUser !== auth.currentUser.uid && appPush()) linkAppPush(); if (!window.FreeApp) clearInterval(timer); }, 3000);
-  if (appPush()) {
-    const test = el("button", "mini-btn strong", "Test"); test.type = "button";
-    const row = el("div", "set-row"), copy = el("div"); copy.append(el("strong", "", "Test app alert"), el("small", "", "Sends one to this phone")); row.append(copy, test);
-    const out = el("pre", "bridge-info");
-    test.onclick = async () => {
-      out.textContent = "Version 28d. Testing…";
-      const linked = await linkAppPush();
-      try {
-        const res = await fetch("/api/push-alerts", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ kind: "test" }) });
-        out.textContent = "Version 28d\n" + linked + "\nserver: " + (await res.text());
-      } catch (e) { out.textContent = linked + "\nsend failed: " + e.message; }
-    };
-    $("set-ringtone").closest(".set-row").before(row, out);
-  }
 }

@@ -944,3 +944,5 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
 
 #sv-delete{display:none!important}
 .bridge-info{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;user-select:text;margin:0}
+
+.in-app #enable-notifications,.in-app .set-row:has(#set-push-btn),.in-app .set-row:has(#perm-notif-btn){display:none!important}
