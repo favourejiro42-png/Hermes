@@ -956,3 +956,24 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
 #unavailable-screen button .ico{width:28px;height:28px}
 #unavailable-screen .un-cancel span{background:#fff;color:#000}
 #unavailable-screen .un-call span{background:#1daa61}
+
+/* chat themes */
+#chat-panel[data-ct="green"]{--ct:#22d94f;--ct-s:#0c3a16;--ct-t:#fff;--ct-h:#020a04;--ct-i:#ffe9a0}
+#chat-panel[data-ct="purple"]{--ct:#b53cff;--ct-s:#24104a;--ct-t:#fff;--ct-h:#07021a;--ct-i:#b53cff}
+#chat-panel[data-ct="light"]{--ct:#3da5f5;--ct-s:#dce3f4;--ct-t:#0d1440;--ct-h:#f7f8fd;--ct-i:#0d1440}
+#chat-panel[data-ct="gold"]{--ct:#f5b50a;--ct-s:#1c1503;--ct-t:#fff;--ct-h:#050401;--ct-i:#f5b50a}
+#chat-panel[data-ct="blue"]{--ct:#12bdf5;--ct-s:#06203a;--ct-t:#fff;--ct-h:#01060f;--ct-i:#12bdf5}
+#chat-panel[data-ct="temple"]{--ct:#f5825a;--ct-s:#3a142e;--ct-t:#fff;--ct-h:#2a0f3d;--ct-i:#f5825a}
+#chat-panel[data-ct] .chat-header,#chat-panel[data-ct] .message-composer{background:var(--ct-h)!important;color:var(--ct-t)}
+#chat-panel[data-ct] .chat-header strong,#chat-panel[data-ct] .chat-header .hdr-btn{color:var(--ct-t)!important}
+#chat-panel[data-ct] .call-bubble,#chat-panel[data-ct] .message-bubble,#chat-panel[data-ct] .date-sep span{background:var(--ct-s)!important;border:1px solid var(--ct)!important;color:var(--ct-t)!important}
+#chat-panel[data-ct] .call-bubble *,#chat-panel[data-ct] .message-meta{color:var(--ct-t)!important}
+#chat-panel[data-ct] .call-ico{color:var(--ct-i)!important}
+#chat-panel[data-ct] .call-ico.bad{color:#f0355a!important}
+#chat-panel[data-ct] .message-composer input,#chat-panel[data-ct] .message-composer .attach-btn{background:var(--ct-h)!important;border:1px solid var(--ct)!important;color:var(--ct-t)!important}
+#chat-panel[data-ct] .message-composer .round-btn{background:var(--ct)!important;color:#05070d!important;box-shadow:none}
+#chat-panel[data-ct] .call-bubble,#chat-panel[data-ct] .message-bubble{border-radius:18px!important;box-shadow:0 0 8px color-mix(in srgb,var(--ct) 45%,transparent)}
+#chat-panel[data-ct] .call-bubble,#chat-panel[data-ct] .theirs .message-bubble{background:color-mix(in srgb,var(--ct-s) 82%,transparent)!important}
+#chat-panel[data-ct] .mine .call-bubble,#chat-panel[data-ct] .mine .message-bubble{background:linear-gradient(135deg,color-mix(in srgb,var(--ct) 40%,var(--ct-s)),var(--ct-s))!important}
+#chat-panel[data-ct] .date-sep span{box-shadow:none}
+#chat-panel[data-ct] .message.selected .call-bubble,#chat-panel[data-ct] .message.selected .message-bubble{box-shadow:0 0 0 3px var(--ct)}
