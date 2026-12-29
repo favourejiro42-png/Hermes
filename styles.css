@@ -977,3 +977,6 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
 #chat-panel[data-ct] .mine .call-bubble,#chat-panel[data-ct] .mine .message-bubble{background:linear-gradient(135deg,color-mix(in srgb,var(--ct) 40%,var(--ct-s)),var(--ct-s))!important}
 #chat-panel[data-ct] .date-sep span{box-shadow:none}
 #chat-panel[data-ct] .message.selected .call-bubble,#chat-panel[data-ct] .message.selected .message-bubble{box-shadow:0 0 0 3px var(--ct)}
+#chat-panel[data-ct] .message-meta{width:fit-content;max-width:100%;margin-top:3px;padding:2px 8px;border-radius:10px;background:rgba(0,0,0,.62)!important;color:#fff!important;opacity:1!important}
+#chat-panel[data-ct] .mine .message-meta{margin-left:auto}
+#chat-panel[data-ct] .message-meta *{color:#fff!important;opacity:1!important}
