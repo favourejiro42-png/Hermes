@@ -715,7 +715,7 @@ function openChat(chat) {
     <form id="message-form" class="message-composer" autocomplete="off">
       <div class="composer-main">
         <button type="button" id="attachment-open" class="attach-btn" aria-label="Add attachment" title="Photos and files">${svg("plus")}</button>
-        <input id="message-input" placeholder="Write a message…" autocomplete="off" maxlength="4000" enterkeyhint="send">
+        <textarea id="message-input" rows="1" placeholder="Write a message…" autocomplete="off" maxlength="4000" enterkeyhint="enter"></textarea>
         <div id="recording-bar" class="recording-bar" aria-live="polite">
           <button type="button" id="rec-cancel" class="rec-cancel" aria-label="Discard voice note" title="Discard">${svg("trash")}</button>
           <span class="rec-dot"></span><span id="rec-timer" class="rec-timer">0:00</span><span class="rec-hint">Recording…</span>
@@ -745,9 +745,10 @@ function openChat(chat) {
   $("video-call-btn").addEventListener("click", () => (chat.isGroup ? startGroupCall(nextChat(chat.id) || chat, "video") : startCall(chat, "video")));
   $("message-form").addEventListener("submit", sendMessage);
   $("message-input").addEventListener("input", syncComposerButtons);
+  setupGrowingInput($("message-input"));
   $("message-input").addEventListener("paste", e => catchPaste(e, e.clipboardData?.getData("text")));
   $("message-input").addEventListener("beforeinput", e => catchPaste(e, e.data || e.dataTransfer?.getData("text")));
-  $("message-input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(e); } });
+  $("message-input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); sendMessage(e); } });
   $("file-attach").addEventListener("change", uploadAttachment);
   $("photo-attach").addEventListener("change", uploadAttachment);
   $("attachment-open").addEventListener("click", () => $("attachment-sheet").classList.toggle("hidden"));
@@ -3354,4 +3355,17 @@ async function linkAppPush() {
 }
 {
   const timer = setInterval(() => { if (auth.currentUser && appPushUser !== auth.currentUser.uid && appPush()) linkAppPush(); if (!window.FreeApp) clearInterval(timer); }, 3000);
+}
+
+// The message box grows with the text (up to 6 lines), then scrolls.
+function setupGrowingInput(box) {
+  const grow = () => {
+    box.style.height = "auto";
+    if (box.scrollHeight) box.style.height = Math.min(box.scrollHeight + 2, 160) + "px";
+  };
+  // Also resize when the app fills or clears the box itself (send, edit, drafts).
+  const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  Object.defineProperty(box, "value", { get() { return value.get.call(box); }, set(text) { value.set.call(box, text); grow(); } });
+  box.addEventListener("input", grow);
+  new ResizeObserver(() => { if (box.clientWidth !== box.lastWidth) { box.lastWidth = box.clientWidth; grow(); } }).observe(box);
 }
