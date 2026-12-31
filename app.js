@@ -1221,7 +1221,7 @@ async function getMedia(mode) {
     catch (error) { throw new Error(mediaErrorMessage(error)); }
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio, video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } });
     return { stream, mode: "video" };
   } catch (videoError) {
     try { // camera missing or blocked: keep the call alive as audio-only instead of failing
@@ -1488,17 +1488,28 @@ $("camera-call").addEventListener("click", () => {
   setIcon($("camera-call").querySelector(".ico-slot"), track.enabled ? "video" : "video-off");
   $("local-video").style.visibility = track.enabled ? "visible" : "hidden";
 });
+let flipping = false;
 $("flip-call").addEventListener("click", async () => {
   const old = localStream?.getVideoTracks()[0], sender = peer?.getSenders().find(s => s.track?.kind === "video");
-  if (!old || !sender) return;
-  const next = cameraFacing === "user" ? "environment" : "user";
+  if (!old || !sender || flipping) return;
+  flipping = true;
+  const stream = localStream, next = cameraFacing === "user" ? "environment" : "user", wasOn = old.enabled;
+  const open = async facing => (await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } })).getVideoTracks()[0];
+  stream.removeTrack(old); old.stop();
+  let track, facing = next;
   try {
-    const fresh = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next }, width: { ideal: 960 }, height: { ideal: 720 } } });
-    const track = fresh.getVideoTracks()[0];
-    await sender.replaceTrack(track);
-    localStream.removeTrack(old); old.stop(); localStream.addTrack(track);
-    cameraFacing = next; $("local-video").srcObject = localStream; refreshLocalVideoUi();
-  } catch (error) { toast("Could not switch camera."); }
+    try { track = await open({ exact: next }); } catch { track = await open({ ideal: next }); }
+  } catch {
+    facing = cameraFacing;
+    try { track = await open({ ideal: facing }); } catch {}
+    toast("Could not switch camera.");
+  }
+  flipping = false;
+  if (!track) return;
+  if (localStream !== stream) { track.stop(); return; } // the call ended meanwhile
+  track.enabled = wasOn; stream.addTrack(track); cameraFacing = facing;
+  try { await sender.replaceTrack(track); } catch { toast("Could not switch camera."); }
+  $("local-video").srcObject = stream; refreshLocalVideoUi();
 });
 $("speaker-call").addEventListener("click", () => {
   const audio = $("remote-audio"); audio.muted = !audio.muted;
@@ -3369,3 +3380,13 @@ function setupGrowingInput(box) {
   box.addEventListener("input", grow);
   new ResizeObserver(() => { if (box.clientWidth !== box.lastWidth) { box.lastWidth = box.clientWidth; grow(); } }).observe(box);
 }
+
+// Let video use more data when the network allows, so the picture is clearer.
+$("remote-video").addEventListener("playing", async () => {
+  const sender = peer?.getSenders().find(s => s.track?.kind === "video"); if (!sender) return;
+  try {
+    const params = sender.getParameters(); if (!params.encodings?.length) return;
+    params.encodings[0].maxBitrate = 2500000; params.encodings[0].maxFramerate = 30;
+    await sender.setParameters(params);
+  } catch {}
+});

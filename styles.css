@@ -985,3 +985,18 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
 .message-composer textarea#message-input{flex:1;min-width:0;box-sizing:border-box;min-height:46px;max-height:160px;resize:none;overflow-y:auto;padding:12px 17px;border:1px solid var(--line);border-radius:24px;background:#0d1512;color:var(--text);font:inherit;font-size:15px;line-height:20px;outline:0}
 .message-composer.recording textarea#message-input{display:none}
 #chat-panel[data-ct] .message-composer textarea#message-input{background:var(--ct-h);border-color:var(--ct);color:var(--ct-t)}
+
+/* WhatsApp-style controls during a call */
+#call-overlay:not([data-state="incoming"]) .e2e,#call-overlay:not([data-state="incoming"]) .call-kind{display:none}
+#call-overlay:not([data-state="incoming"]) .call-controls{display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:space-evenly;align-items:center;gap:8px;width:100%;max-width:440px;margin:0 auto;padding:13px 8px;border-radius:44px;background:rgba(17,24,28,.92);border:1px solid #ffffff1c}
+#call-overlay:not([data-state="incoming"]) .call-controls .cc small{display:none}
+#call-overlay:not([data-state="incoming"]) .call-controls .cc{width:auto;margin:0}
+#call-overlay:not([data-state="incoming"]) .call-control{width:56px;height:56px;border-radius:50%;border:0;background:#222c31;color:#fff}
+#call-overlay:not([data-state="incoming"]) .call-control.active{background:#fff;color:#0b1115}
+#call-overlay:not([data-state="incoming"]) .call-control.end-call{background:#ea0038;color:#fff}
+#call-overlay:not([data-state="incoming"]) .cc:has(#camera-call){order:1}
+#call-overlay:not([data-state="incoming"]) .cc:has(#speaker-call){order:2}
+#call-overlay:not([data-state="incoming"]) .cc:has(#mute-call){order:3}
+#call-overlay:not([data-state="incoming"]) .cc:has(#end-call){order:4}
+#call-overlay:not([data-state="incoming"]) .cc:has(#flip-call){position:fixed;right:16px;top:calc(env(safe-area-inset-top,0px) + 18px);z-index:6}
+#call-overlay:not([data-state="incoming"]) #local-video{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 130px);width:112px;height:160px}
