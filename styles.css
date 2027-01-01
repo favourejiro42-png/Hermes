@@ -1332,3 +1332,4 @@ html.light .tick{color:#65726b}
 }html.light .status-thumb span{color:#141414}
 html.light .message-composer textarea#message-input{background:#eaf2ef}
 html.light{color-scheme:light}
+html.light .mobile-brand-name,html.light .side-brand span,html.light .auth-brand span,html.light .gold-price strong{-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}

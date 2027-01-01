@@ -3398,3 +3398,27 @@ $("remote-video").addEventListener("playing", async () => {
 
 document.documentElement.classList.toggle("light", localStorage.getItem("hermes-light") === "1");
 if ($("set-light")) $("set-light").checked = document.documentElement.classList.contains("light");
+
+// The phone's Back button: go one step back. Returns false only on the Chats home page.
+window.hermesBack = () => {
+  if (document.body.classList.contains("is-locked")) return false;
+  const shown = node => node && !node.classList.contains("hidden");
+  const call = $("call-overlay");
+  if (shown(call) && !call.classList.contains("minimized")) { if (call.dataset.state !== "incoming") minimizeCall(); return true; }
+  const group = $("gcall-overlay");
+  if (gcall && shown(group) && !group.classList.contains("minimized")) { minimizeGroupCall(); return true; }
+  if (sv) { closeStatusViewer(); return true; }
+  if (shown($("photo-viewer"))) { $("photo-viewer").classList.add("hidden"); return true; }
+  if ($("unavailable-screen")) { hideUnavailable(); return true; }
+  const pop = [...document.querySelectorAll(".confirm-overlay")].pop();
+  if (pop) { (pop.querySelector(".confirm-cancel") || pop).click(); if (pop.isConnected) pop.remove(); return true; }
+  if (shown($("menu-pop"))) { $("menu-pop").classList.add("hidden"); return true; }
+  if (shown($("attachment-sheet"))) { $("attachment-sheet").classList.add("hidden"); return true; }
+  const page = pageStack[pageStack.length - 1] || [...document.querySelectorAll("dialog[open]")].pop();
+  if (page) { if (pageStack.includes(page)) closePage(page); else page.close(); return true; }
+  if (selectedIds.size) { clearSelection(); return true; }
+  if (activeChat) { closeChat(); return true; }
+  const home = document.querySelector('.nav-item[data-tab="chats"]');
+  if (home && !home.classList.contains("active")) { home.click(); return true; }
+  return false;
+};
