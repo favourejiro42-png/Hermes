@@ -1436,6 +1436,8 @@ async function finishCall(updateRemote = true, outcome) {
     }
   }
   callEnding = false;
+  // Stop the other phone ringing.
+  if (ref && role === "caller" && !wasConnected) requestServerNotification("call-end", { conversationId: chatId, callId: ref.id });
   // Unanswered, declined or unreachable (not when you hang up yourself): offer the next step.
   if (ref && role === "caller" && !wasConnected && ["no-answer", "declined", "failed"].includes(outcome)) showUnavailable(chatId, mode, peerName);
 }
@@ -1925,6 +1927,7 @@ document.body.insertAdjacentHTML("beforeend", `
       <label class="set-row"><div><strong>Call ringtone</strong><small>Sound while a call rings</small></div><input type="checkbox" id="set-ringtone" class="switch"></label>
     </section>
     <section class="set-section"><h3>Appearance</h3>
+      <label class="set-row"><div><strong>White mode</strong><small>Light background across Hermes</small></div><input type="checkbox" id="set-light" class="switch"></label>
       <div class="theme-grid">
         <button id="theme-silver" class="theme-card silver" type="button"><span class="swatch"></span><strong>Silver</strong><small>Classic Hermes</small></button>
         <button id="theme-gold" class="theme-card gold" type="button"><span class="swatch"></span><strong>Gold</strong><small id="theme-gold-sub">Hermes Gold only</small></button>
@@ -2066,6 +2069,8 @@ $("set-showphone").addEventListener("change", async e => {
   try { await setDoc(doc(db, "users", currentUser.uid), { showPhone: e.target.checked }, { merge: true }); currentProfile.showPhone = e.target.checked; userDocs.delete(currentUser.uid); toast(e.target.checked ? "Your number is visible on your profile." : "Your number is hidden."); }
   catch (err) { e.target.checked = !e.target.checked; toast("Could not save: " + err.message); }
 });
+$("set-light").checked = document.documentElement.classList.contains("light");
+$("set-light").addEventListener("change", e => { localStorage.setItem("hermes-light", e.target.checked ? "1" : ""); document.documentElement.classList.toggle("light", e.target.checked); });
 $("theme-silver").addEventListener("click", () => { localStorage.setItem("hermes-theme", "silver"); applyTheme(); });
 $("theme-gold").addEventListener("click", () => { if (!goldActive(currentProfile)) { toast("The Gold design is part of Hermes Gold."); return openGold(); } localStorage.setItem("hermes-theme", "gold"); applyTheme(); });
 $("set-gold-card").addEventListener("click", openGold);
@@ -3390,3 +3395,6 @@ $("remote-video").addEventListener("playing", async () => {
     await sender.setParameters(params);
   } catch {}
 });
+
+document.documentElement.classList.toggle("light", localStorage.getItem("hermes-light") === "1");
+if ($("set-light")) $("set-light").checked = document.documentElement.classList.contains("light");

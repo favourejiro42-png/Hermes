@@ -1000,3 +1000,335 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offs
 #call-overlay:not([data-state="incoming"]) .cc:has(#end-call){order:4}
 #call-overlay:not([data-state="incoming"]) .cc:has(#flip-call){position:fixed;right:16px;top:calc(env(safe-area-inset-top,0px) + 18px);z-index:6}
 #call-overlay:not([data-state="incoming"]) #local-video{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 130px);width:112px;height:160px}
+
+/* white mode */
+html.light{--bg:#eef3f0;--panel:#e6eee9;--panel2:#e0eae4;--line:#ccd9d1;--text:#111811;--muted:#657268;--green:#195729;--green2:#1f9d58;--bubble:#d6e5dc}
+html.light .auth-screen{background:radial-gradient(ellipse at 50% 30%,#cfe4d6 0%,#eef3f0 58%)}
+html.light .brand-mark{color:#dfefe5}
+html.light .auth-card{border:1px solid #becfc5;background:#e5eee8eF}
+html.light .auth-card label,html.light .modal label{color:#313b33}
+html.light .auth-card input,html.light .modal input{background:#ecf3ef;color:#141414}
+html.light .primary-btn{color:#dfefe5}
+html.light .fine-print,html.light .auth-footer{color:#7f8e85}
+html.light .sidebar{background:#e8efeb}
+html.light .side-profile{background:#dce7e0;border:1px solid #cad9cf}
+html.light .avatar{background:#b4d7c0;color:#0c3615;border:1px solid #9cbda5}
+html.light .avatar-self{color:#cfe8d7}
+html.light .side-heading,html.light .list-label{color:#7f8e85}
+html.light .nav-item{color:#57645a}
+html.light .nav-item.active{background:#ccdfd3}
+html.light .secure-note strong{color:#17241a}
+html.light .signout{color:#49554c}
+html.light .outline-btn{border:1px solid #b4c5b8;background:#dce7e0}
+html.light .search-wrap{background:#e0eae4}
+html.light .search-wrap input{color:#141414}
+html.light .empty-state strong{color:#1a241c}
+html.light .chat-row:hover,html.light .chat-row.selected{background:#d7e5dc}
+html.light .welcome-symbol{background:#cde3d4;border:1px solid #a8cab3}
+html.light .modal{border:1px solid #b9cbbf;background:#e4ede7}
+html.light .modal::backdrop{background:#fafafaaa}
+html.light .toast{background:#091f0f;color:#d6ebdd}
+html.light .message-bubble{background:#d6e5dc}
+html.light .message.mine .message-bubble{background:#b4dcc3;color:#06230c}
+html.light .message-composer input{background:#dde8e1;color:#141414}
+html.light .message-composer button{color:#dfefe5}
+html.light .reply-banner{background:#cfe4d6;color:#17421f}
+html.light .message-actions button{color:#36573d}
+html.light .reply-quote{color:#1c4a26;background:#d7e8dd}
+html.light .file-link{color:#17421f}
+html.light .placeholder-card textarea,html.light .placeholder-card input{background:#dde8e1;color:#141414}
+html.light .feature-row{background:#dde8e1}
+html.light .feature-row strong{color:#0e1b10}
+html.light .feature-row button{border:1px solid #9cbda5;background:#ccdfd3}
+html.light{--bg:#edf2f6;--panel:#e1e9ee;--panel2:#d8e2e8;--line:#c7d3d9;--text:#111518;--muted:#556065;--green:#21c76b;--green2:#119653;--bubble:#cfd9df}
+html.light .icon-btn{color:#101719}
+html.light .avatar{background:#b9d9ca;color:#072812}
+html.light .avatar-self{color:#def6e9}
+html.light .primary-btn{color:#dbf9e9}
+html.light .outline-btn{background:#d8e2e8;border-color:#b5c4cb;color:#182a1f}
+html.light .chat-row{border-bottom:1px solid #cfd9df}
+html.light .chat-row:hover,html.light .chat-row.selected{background:#d8e2e8}
+html.light .row-copy small{color:#525e63}
+html.light .search-wrap{background:#cfd9df}
+html.light .message-bubble{background:#cfd9df}
+html.light .message.mine .message-bubble{background:#a9f0de;color:#062313}
+html.light .message-composer{background:#e9f0f4}
+html.light .message-composer input{background:#cfd9df}
+html.light .message-composer button[type=submit]{color:#dbf9e9}
+html.light .attach-btn{background:#cfd9df}
+html.light .reply-banner{background:#c7ede0;border-color:#98e2c4}
+html.light .messages-area{background-color:#e9f0f4}
+html.light .profile-modal{border:1px solid #c3d0d6;background:#e4ecf1}
+html.light .profile-modal::backdrop{background:#fafafabb}
+html.light .profile-modal-top{border-bottom:1px solid #c7d3d9}
+html.light .profile-large-avatar{background:linear-gradient(145deg,#1e8755,#c4edde);color:#062310}
+html.light .profile-modal-body label{color:#313d42}
+html.light .profile-modal-body input,html.light .profile-modal-body textarea{border:1px solid #bdcbd2;background:#d8e2e8;color:#141414}
+html.light .profile-setting-row{border-bottom:1px solid #c7d3d9}
+html.light .profile-signout{color:#681212}
+@media(max-width:600px){html.light body{background:#e9f0f4}
+html.light .sidebar{background:#e1e9ee;border-top:1px solid #c7d3d9}
+html.light .nav-item{color:#535f64}
+html.light .nav-item.active{color:#53dc91}
+html.light .nav-item.active span{filter:drop-shadow(0 0 7px #21c76b55)}
+html.light .topbar{background:#e9f0f4;border-bottom:1px solid #d0dbe1}
+html.light .list-label{color:#657278}
+html.light .chat-panel{background:#e9f0f4}
+html.light .chat-header{background:#e1e9ee;border-bottom:1px solid #c7d3d9}
+html.light .chat-header .profile-copy small{color:#505c61}
+html.light .message-composer{background:#e1e9ee}
+}html.light .brand-logo{border:1px solid #d6a63b}
+html.light .welcome-logo{border:1px solid #b98a2d}
+html.light .auth-preferences label{color:#3d4c51}
+html.light .auth-preferences select,html.light .phone-entry select{background:#d8e2e8;color:#0f1a15;border:1px solid #becfc9}
+html.light .auth-methods{background:#e2eeea;border:1px solid #c5dad0}
+html.light .auth-method{color:#56645e}
+html.light .auth-method.active{background:#b6e4cd;color:#062311}
+html.light .auth-help{color:#5e6e67}
+html.light .auth-card input:focus,html.light .auth-card select:focus{border-color:#38c878;outline:2px solid #38c87822}
+html.light .mobile-brand-icon{border:1px solid #b98a2d}
+html.light .mobile-brand-name{background:linear-gradient(100deg,#06230f 5%,#12572d 58%,#93701f 100%)}
+html.light .brand-spark{color:#e5bd62}
+html.light .top-icon-btn{color:#0f1a13}
+html.light .nav-icon.has-dot:after{background:#20cf75}
+@media(max-width:600px){html.light .topbar{background:linear-gradient(180deg,#e6eef2,#e9f0f4);border-bottom:1px solid #cfdce2}
+html.light .sidebar{background:#e3ebf0f7;border-top:1px solid #c5d2d8}
+html.light .nav-item.active{background:linear-gradient(180deg,#c4e8d9,#d4ece3);color:#61e49b}
+}html.light .attachment-sheet{background:#d6e1e8;border:1px solid #b6c7cf}
+html.light .attachment-sheet button{color:#0d1c13}
+html.light .attachment-sheet button:active,html.light .attachment-sheet button:hover{background:#caddd4}
+html.light .attachment-sheet button>span{background:#b4dec7;color:#146f35}
+html.light .attachment-sheet button small{color:#4a575b}
+html.light .message-composer .attach-btn{border:1px solid #b9cac2;background:#d5e5dc;color:#166430}
+html.light .profile-phone-link{border:1px solid #bfcfd4;background:linear-gradient(145deg,#d6e5eb,#e1eaef)}
+html.light .profile-phone-entry select,html.light .profile-phone-entry input,html.light .profile-phone-link #profile-phone-otp{border:1px solid #b5c8cf;background:#e3edf2;color:#0e181a}
+html.light .hdr-btn{color:#111618}
+html.light .hdr-btn:hover,html.light .hdr-btn:active{background:#14141414}
+html.light .chat-header .call-actions .hdr-btn{color:#35d17f}
+html.light .messages-area:empty::before{color:#6b7a80}
+html.light .message-actions .msg-act{color:#5e726d}
+html.light .message-actions .msg-act.on{color:#7e1626}
+html.light .message-actions .msg-act.on .ico{fill:#7e1626}
+html.light .reaction-chip{border:1px solid #bdcbd2;background:#d8e2e8;color:#141414}
+html.light .file-chip{background:#fafafa30;color:#141414}
+html.light .file-chip-ico{background:#b4dec7;color:#146f35}
+html.light .file-chip-dl{background:#1414141a}
+html.light .voice-play{background:#21c76b;color:#dbf9e9}
+html.light .voice-seek::-webkit-slider-runnable-track{background:linear-gradient(90deg,#115e31 var(--p),#14141438 var(--p))}
+html.light .voice-seek::-moz-range-track{background:#14141438}
+html.light .voice-seek::-moz-range-progress{background:#115e31}
+html.light .voice-seek::-webkit-slider-thumb{background:#141414}
+html.light .voice-seek::-moz-range-thumb{background:#141414}
+html.light .voice-time{color:#152d1e}
+html.light .voice-dl{background:#1414141a;color:#141414}
+html.light .message-composer button.attach-btn{background:#cfd9df;color:#35d17f}
+html.light .message-composer button.round-btn{background:#21c76b;color:#dbf9e9}
+html.light .recording-bar{background:#cfd9df}
+html.light .message-composer button.rec-cancel{background:#14141412;color:#611115}
+html.light .rec-dot{background:#971b20}
+html.light .rec-timer{color:#141414}
+html.light .rec-hint{color:#586a70}
+html.light .call-row-ico{background:#b4dec7;color:#146f35}
+html.light .call-row-ico.bad{background:#dab5b8;color:#611115}
+html.light .call-stage{background:radial-gradient(120% 80% at 50% 22%,#bfe8d3 0%,#e5f5ed 55%,#f4faf7 100%)}
+html.light #remote-video{background:#fafafa}
+html.light .call-shade{background:linear-gradient(180deg,#fafafa99,transparent 30%,transparent 58%,#fafafab8)}
+html.light .call-kind{color:#1f7042}
+html.light .call-status{color:#172b1f}
+html.light .call-avatar{background:linear-gradient(145deg,#2c8b5a,#c2ebd9);border:2px solid #51b07e;color:#062310}
+html.light .call-avatar-wrap::before,html.light .call-avatar-wrap::after{border:2px solid #3fd582}
+html.light #local-video{border:2px solid #14141459;background:#dfefe9}
+html.light .cc small{color:#152419}
+html.light .call-control{background:#14141429;color:#141414}
+html.light .call-control.active{background:#141414;color:#e5f3eb}
+html.light .call-control.end-call{background:#e5484d;color:#141414}
+html.light .call-control.accept-call{background:#21c76b;color:#e0f9e9}
+html.light .nav-item b{background:#21c76b;color:#e0f9e9}
+@media(max-width:600px){html.light .sidebar{background:#e4ecf1fa;border-top:1px solid #c7d4db}
+html.light .sidebar .side-nav .nav-item{color:#495a60}
+html.light .sidebar .side-nav .nav-item.active{color:#4fe39a;background:#cfead9}
+}html.light .call-detail{color:#3b5646}
+html.light{--bg:#f6faf9;--panel:#edf5f3;--panel2:#e7f1ee;--line:#dae8e2;--hair:rgba(34,194,123,.24);--text:#151811;--muted:#64726b;--green:#22c27b;--green2:#0f9a5c;--ink:#ebfbf3}
+html.light body{background:radial-gradient(900px 480px at 85% -8%,rgba(34,194,123,.08),transparent 60%),radial-gradient(700px 420px at -5% 105%,rgba(var(--gold-rgb),.05),transparent 60%),#f6faf9}
+html.light *{scrollbar-color:#d2e2db transparent}
+html.light .auth-screen{background:radial-gradient(800px 520px at 50% 18%,rgba(34,194,123,.12),transparent 62%),radial-gradient(600px 400px at 50% 110%,rgba(var(--gold-rgb),.07),transparent 60%),#f6faf9}
+html.light .auth-card{background:linear-gradient(180deg,#e5f0ecf5,#f1f7f5fa)}
+html.light .auth-card input,html.light .modal input,html.light .modal textarea,html.light .modal select,html.light .auth-card select{background:#eff7f4;border:1px solid #d3e3dc}
+html.light .auth-method{border-color:#d0e0d9}
+html.light .primary-btn{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .top-icon-btn{background:#ecf4f2}
+html.light .sidebar{background:linear-gradient(180deg,#eff8f5,#f6faf9)}
+html.light .side-profile{background:#14141405}
+html.light .nav-item{color:#5c6c64}
+html.light .nav-item.active{background:linear-gradient(90deg,rgba(34,194,123,.12),transparent);color:#082113}
+html.light .topbar{background:#f2f8f699}
+html.light .avatar,html.light .call-avatar,html.light .profile-large-avatar{background:linear-gradient(145deg,#b4e4cf,#d5f4e8)}
+html.light .avatar-self{background:linear-gradient(145deg,#95e0bf,#c5f2e0)}
+html.light .profile-photo-edit{border:2px solid #edf5f3;background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .search-wrap{background:#ecf4f2;border:1px solid #d8e7e0}
+html.light .chat-row{border-bottom:1px solid #1414140a}
+html.light .chat-row:hover{background:#14141408}
+html.light .chat-row.selected{background:linear-gradient(90deg,rgba(34,194,123,.10),transparent)}
+html.light .row-copy small{color:#65756d}
+html.light .chat-panel{background:#f4f9f8}
+html.light .chat-header{background:#f1f7f5f0}
+html.light .messages-area{background-image:radial-gradient(600px 320px at 50% 0,rgba(var(--gold-rgb),.045),transparent 70%),linear-gradient(180deg,#f4f9f8,#f6faf9);background-color:#f6faf9}
+html.light .message-bubble{background:#e5efeb;border:1px solid #d4e4dd;color:#121712}
+html.light .message.mine .message-bubble{background:linear-gradient(145deg,#98edcb,#bbf3df);color:#0b1e10}
+html.light .message small,html.light .message-time{color:#798981}
+html.light .reply-banner{background:#ecf4f2}
+html.light .reply-banner.editing{color:#115e31}
+html.light .message.deleted .message-bubble{border:1px dashed #c9ddd4}
+html.light .deleted-text{color:#65756d}
+html.light .reaction-chip{background:#eaf2ef}
+html.light .voice-play{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .file-chip{background:#fafafa47}
+html.light .call-bubble{background:#e5efeb;border:1px solid #d4e4dd}
+html.light .message.mine .call-bubble{background:linear-gradient(145deg,#98edcb,#bbf3df)}
+html.light .call-ico{background:#14141414}
+html.light .call-ico.bad{background:rgba(229,72,77,.15);color:#611115}
+html.light .call-copy span{color:#3d4c44}
+html.light .selection-bar{background:#eaf4f1}
+html.light .hdr-btn.danger{color:#611115}
+html.light .confirm-overlay{background:#fafafa9e}
+html.light .confirm-card{background:linear-gradient(180deg,#e5f0ec,#eef6f3)}
+html.light .confirm-actions .confirm-ok{background:#d44a52;border-color:#d44a52;color:#141414}
+html.light .message-composer{background:#f1f7f5f5}
+html.light .message-composer input{background:#eaf2ef;border:1px solid #d4e4dd}
+html.light .message-composer button.round-btn{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .message-composer button.attach-btn{background:#eaf2ef;border:1px solid #d4e4dd}
+html.light .recording-bar{background:#eaf2ef}
+html.light .attachment-sheet{background:#ecf4f2}
+html.light .welcome-symbol{background:radial-gradient(circle at 30% 25%,#b5e3d0,#daf4e9)}
+html.light .placeholder-card textarea,html.light .placeholder-card input{background:#ecf4f2;border:1px solid #d4e4dd}
+html.light .feature-row{background:#ecf4f2;border:1px solid #d8e7e0}
+html.light .call-row-ico.bad{background:rgba(229,72,77,.15);color:#611115}
+html.light .toast{background:#e7f1ee}
+html.light .call-stage{background:radial-gradient(120% 80% at 50% 20%,#c4eddc 0%,#ebf7f2 55%,#f7fbfa 100%)}
+html.light .call-control{background:#1414141a}
+html.light .call-control.accept-call{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .modal{background:linear-gradient(180deg,#e8f1ed,#eef6f3)}
+html.light .profile-setting-row{border-color:#d8e7e0}
+@media(max-width:600px){html.light .sidebar{background:#f4f9f7f7}
+html.light .sidebar .side-nav .nav-item{color:#65756d}
+}html.light .auth-divider{color:#74827b}
+html.light .google-btn{background:#1e190b;color:#dfe8e3}
+html.light .link-code-card{background:radial-gradient(120% 140% at 50% 0,rgba(var(--gold-rgb),.10),#f1f7f5e6)}
+html.light .net-check{background:#14141405}
+html.light .net-check-result{background:#eff7f4;color:#19291f}
+html.light{--gold:#262c32;--gold2:#101519;--gold-ink:#e8ecef;--wm1:#141414;--wm2:#111519;--wm3:#454e56;--hair:rgba(34,194,123,.24)}
+html.light body[data-theme="gold"]{--gold:#c9a961;--gold2:#564513;--gold-ink:#f9f2e5;--wm1:#231c06;--wm2:#564513;--wm3:#c9a961}
+html.light .gold-mark-svg{filter:drop-shadow(0 1px 4px rgba(240,194,75,.45))}
+html.light dialog.modal.full-page{background:#f6faf9}
+html.light dialog.modal.full-page::backdrop{background:#f6faf9}
+html.light .page-top,html.light .profile-modal.full-page .profile-modal-top{background:#f1f7f5f5}
+html.light .profile-modal.full-page{background:#f6faf9}
+html.light .menu-pop{background:#ecf4f2}
+html.light .menu-pop button:hover,html.light .menu-pop button:active{background:#1414140d}
+html.light .set-section{background:#14141405}
+html.light .set-row{border-top:1px solid #1414140d}
+html.light .mini-btn.strong{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .mini-btn.danger{color:#611115;border-color:#61111559}
+html.light .mini-select{background:#eff7f4}
+html.light input.switch{background:#d5e2dd;border:1px solid #c4d5ce}
+html.light input.switch::after{background:#2e3732}
+html.light input.switch:checked{background:rgba(34,194,123,.35)}
+html.light .set-gold-card{background:linear-gradient(135deg,rgba(var(--gold-rgb),.14),rgba(34,194,123,.06))}
+html.light .theme-card{border:1.5px solid #d1e0d9;background:#eff7f4}
+html.light .theme-card .swatch{border:1px solid rgba(34,194,123,.5)}
+html.light .theme-card.silver .swatch{background:linear-gradient(135deg,#101419,#444d55 60%,#7f8891)}
+html.light .theme-card.gold .swatch{background:linear-gradient(135deg,#4d400e,#d9a93a 55%,#8a6414)}
+html.light .plan-pill{background:#14141408}
+html.light .gold-hero-badge{filter:drop-shadow(0 12px 34px rgba(240,180,50,.28))}
+html.light .gold-hero .eyebrow{color:#d9b45a}
+html.light .gold-price strong{background:linear-gradient(100deg,#322909,#e6c35f 50%,#b98a22)}
+html.light .gold-status{background:#14141406}
+html.light .gold-status.is-active{border-color:rgba(240,194,75,.55);background:linear-gradient(135deg,rgba(240,194,75,.13),rgba(34,194,123,.05))}
+html.light .gs-ico{background:#1414140f}
+html.light .gold-status.is-active .gs-ico{background:rgba(34,194,123,.2)}
+html.light .gold-features li{border:1px solid rgba(240,194,75,.22);background:rgba(240,194,75,.04)}
+html.light .gold-features li>span{background:rgba(240,194,75,.12);color:#f0c24b}
+html.light .gstep>b{background:linear-gradient(135deg,#796015,#c89a28);color:#f9f2e5}
+html.light .pay-card{border:1px solid rgba(240,194,75,.35);background:#f1f7f5cc}
+html.light .inline-form input{border:1px solid #d3e3dc;background:#eff7f4}
+html.light .admin-row{border:1px solid #d8e7e0;background:#ecf4f2}
+html.light .code-result{border:1px solid rgba(240,194,75,.55);background:rgba(240,194,75,.07)}
+html.light .code-result strong{color:#715914}
+html.light .contact-actions button{background:#14141406}
+html.light .media-thumb{background:#ecf4f2}
+html.light .lock-screen{background:radial-gradient(900px 560px at 50% 10%,rgba(240,194,75,.1),transparent 60%),#f6faf9}
+html.light .key{background:#1414140a}
+html.light .key.ok{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .call-min{border:1px solid #14141433;background:#fafafa59;color:#141414}
+html.light .call-pill{border:1px solid #14141440;background:linear-gradient(135deg,#98edcb,#bbf3df)}
+html.light .call-pill button{color:#141414}
+html.light .call-pill #call-pill-status{color:#163022}
+html.light .call-pill .pill-dot{background:#146e3a}
+html.light .call-pill #call-pill-end{background:#e5484d}
+html.light .date-sep span{background:#edf5f2f0}
+html.light .system-pill{background:#1414140d}
+html.light .community-tag{border-color:rgba(34,194,123,.6)}
+html.light .field{border:1px solid #d3e3dc;background:#eff7f4}
+html.light .confirm-actions .primary{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .chip{background:#1414140a}
+html.light .profile-signout.danger-solid{background:#d44a52;border-color:#d44a52;color:#141414}
+html.light .gcall-banner{background:linear-gradient(135deg,#d5f2e5,#ebf7f2)}
+html.light .gcall-top small{color:#2c4637}
+html.light .gtile{background:radial-gradient(120% 90% at 50% 20%,#c4eddc,#ebf7f2)}
+html.light .gtile video{background:#fafafa}
+html.light .gt-name{background:#fafafa8c}
+html.light .gt-status{color:#17281e}
+html.light .list-feed .feature-row p{color:#27322c}
+html.light .status-composer textarea{border:1px solid #d4e4dd;background:#eaf2ef}
+html.light .community-row{border-bottom:1px solid #1414140f}
+html.light .community-row.tappable:active{background:#1414140a}
+html.light .fab{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .status-row{border-bottom:1px solid #1414140f}
+html.light .status-row.tappable:active{background:#1414140a}
+html.light .ring{border:2.5px solid #c5d4cd}
+html.light .ring.seen{border-color:#b5c5be}
+html.light .add-card .add-opt{background:#14141408}
+html.light dialog.status-compose{background:#fafafa}
+html.light .sc-top{background:linear-gradient(180deg,#fafafa8c,transparent)}
+html.light .sc-top .icon-btn{background:#fafafa66;color:#141414}
+html.light .sc-dot{border:2px solid #141414b2}
+html.light .sc-stage{background:#fafafa}
+html.light .sc-text{color:#141414}
+html.light .sc-text::placeholder{color:#141414a6}
+html.light .sc-bottom{background:linear-gradient(0deg,#fafafa99,transparent)}
+html.light .sc-caption{border:1px solid #14141440;background:#fafafa73;color:#141414}
+html.light .sc-send{background:linear-gradient(135deg,#27cd85,#12a263)}
+html.light .sv-bar{background:#1414144c}
+html.light .sv-bar i{background:#141414}
+html.light .sv-head{background:linear-gradient(180deg,#fafafa99,transparent)}
+html.light .sv-who small{color:#272f2a}
+html.light .sv-btn{background:#fafafa66;color:#141414}
+html.light .sv-caption{background:linear-gradient(0deg,#fafafaa6,transparent)}
+html.light .sv-foot{background:#fafafa80}
+html.light dialog.status-compose .sc-text{color:#141414}
+html.light dialog.status-compose .sc-caption{background:#fafafa73;border:1px solid #14141440;color:#141414}
+html.light .chat-row.has-unread .row-copy strong{color:#141414}
+html.light .chat-row.has-unread .row-copy small{color:#19281f}
+html.light .dis-row{border-bottom:1px solid #1414140f}
+html.light .dis-row input{border:2px solid #a5b5ae}
+html.light .wp-tile{border:2px solid #1414141f;color:#141414}
+html.light .wp-tile span{background:#fafafa73}
+html.light .wp-upload{background:linear-gradient(160deg,#efe7d5,#faf8f2);border-color:rgba(240,194,75,.6)}
+html.light .wp-upload b{color:#f0c24b}
+html.light .wp-upload small{color:#d9b45a}
+html.light .chat-row:active,html.light .status-row:active,html.light .community-row:active{background:#1414140d}
+html.light .e2e{color:#39463f}
+html.light .sv-head{background:linear-gradient(180deg,#fafafabb,transparent)}
+html.light .sv-head .avatar{border:2px solid #141414}
+html.light .sv-reply{background:#d6dde0}
+html.light .sv-reply input{color:#141414}
+html.light .sv-round{background:#d6dde0;color:#141414}
+html.light .voice-track i{background:#14141440}
+html.light .voice-track i.on{background:#115e31}
+html.light .voice-speed{background:#fafafa66;color:#141414}
+html.light .row-time{color:#65726b}
+html.light .tick{color:#65726b}
+@media(max-width:600px){html.light .chat-fab{color:#dbf9e9}
+}html.light .status-thumb span{color:#141414}
+html.light .message-composer textarea#message-input{background:#eaf2ef}
+html.light{color-scheme:light}
