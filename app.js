@@ -2025,7 +2025,7 @@ $("menu-pop").addEventListener("click", async e => {
 $("mobile-profile").addEventListener("click", () => {});
 
 // ---- Settings ----
-async function permState(name) { try { return (await navigator.permissions.query({ name })).state; } catch { return "unknown"; } }
+async function permState(name) { if (window.HermesNative?.granted) return window.HermesNative.granted(name) ? "granted" : "prompt"; try { return (await navigator.permissions.query({ name })).state; } catch { return "unknown"; } }
 const permText = s => ({ granted: "Allowed", denied: "Blocked in browser settings", prompt: "Not asked yet", default: "Not asked yet", unknown: "Asked when needed" }[s] || "Asked when needed");
 async function refreshPermissions() {
   const notif = typeof Notification === "undefined" ? "unknown" : Notification.permission;
@@ -2034,8 +2034,8 @@ async function refreshPermissions() {
     $(id).textContent = permText(state); const btn = $(id + "-btn"); btn.classList.toggle("hidden", state === "granted"); btn.disabled = state === "denied";
   });
 }
-$("perm-mic-btn").addEventListener("click", async () => { try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch (e) { toast(mediaErrorMessage(e)); } refreshPermissions(); });
-$("perm-cam-btn").addEventListener("click", async () => { try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()); } catch (e) { toast(mediaErrorMessage(e)); } refreshPermissions(); });
+$("perm-mic-btn").addEventListener("click", async () => { window.HermesNative?.ask?.(); try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch (e) { toast(mediaErrorMessage(e)); } refreshPermissions(); });
+$("perm-cam-btn").addEventListener("click", async () => { window.HermesNative?.ask?.(); try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()); } catch (e) { toast(mediaErrorMessage(e)); } refreshPermissions(); });
 $("perm-notif-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
 $("set-push-btn").addEventListener("click", () => { $("enable-notifications").click(); setTimeout(refreshPermissions, 1500); });
 addToneSettings();
@@ -3422,3 +3422,7 @@ window.hermesBack = () => {
   if (home && !home.classList.contains("active")) { home.click(); return true; }
   return false;
 };
+
+// Refresh the permission rows after returning from the phone's permission pop-up.
+window.addEventListener("focus", () => { if (window.HermesNative && $("perm-mic")) refreshPermissions(); });
+document.addEventListener("click", () => { if (window.HermesNative && $("perm-mic")) setTimeout(refreshPermissions, 300); });
