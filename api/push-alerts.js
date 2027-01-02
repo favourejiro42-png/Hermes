@@ -1,4 +1,9 @@
 const admin = require('firebase-admin');
+const crypto = require('crypto');
+
+// A code only the ringing phone receives, so it can decline that one call.
+const declineKey = (conversationId, callId) => crypto.createHmac('sha256', process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
+  .update(`${conversationId}/${callId}`).digest('hex');
 
 function getAdminApp() {
   if (admin.apps.length) return admin.app();
@@ -19,6 +24,15 @@ module.exports = async function handler(req, res) {
   try {
     const app = getAdminApp();
     const db = admin.firestore(app);
+    const body = req.body || {};
+    if (body.kind === 'decline') {
+      const expected = declineKey(body.conversationId, body.callId);
+      if (body.key !== expected) return response(res, 403, { error: 'Not allowed.' });
+      const ref = db.collection('conversations').doc(String(body.conversationId)).collection('calls').doc(String(body.callId));
+      const snap = await ref.get();
+      if (snap.exists && snap.data().status === 'ringing') await ref.update({ status: 'declined' });
+      return response(res, 200, { declined: true });
+    }
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
     if (!token) return response(res, 401, { error: 'Sign in is required.' });
@@ -78,6 +92,8 @@ module.exports = async function handler(req, res) {
     }
 
     if (!recipients.length) return response(res, 200, { sent: false, reason: 'No recipients.' });
+    if (kind === 'call') data = { ...data, conversationId, callId, key: declineKey(conversationId, callId) };
+
     // Android app: a data-only, high-priority message wakes the app so it can ring.
     const tokens = [];
     for (const id of recipients) {
