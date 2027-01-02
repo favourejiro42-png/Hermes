@@ -92,7 +92,12 @@ module.exports = async function handler(req, res) {
     }
 
     if (!recipients.length) return response(res, 200, { sent: false, reason: 'No recipients.' });
-    if (kind === 'call') data = { ...data, conversationId, callId, key: declineKey(conversationId, callId) };
+    if (kind === 'call') {
+      data = { ...data, conversationId, callId, key: declineKey(conversationId, callId) };
+      const caller = await db.collection('users').doc(uid).get();
+      const photo = String((caller.exists && caller.data().photoURL) || '');
+      if (photo.startsWith('https://') && photo.length < 1500) data.photo = photo;
+    }
 
     // Android app: a data-only, high-priority message wakes the app so it can ring.
     const tokens = [];
